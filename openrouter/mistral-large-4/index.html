@@ -1,0 +1,970 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ray-Traced Diamond — WebGL2</title>
+<style>
+  :root { --accent:#6ea8ff; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:#000; }
+  #gl { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:grab; touch-action:none; }
+  #gl:active { cursor:grabbing; }
+  .panel {
+    position:fixed; top:12px; left:12px; width:252px; padding:12px 14px; z-index:10;
+    background:rgba(13,15,21,.78); backdrop-filter:blur(14px); -webkit-backdrop-filter:blur(14px);
+    border:1px solid rgba(255,255,255,.09); border-radius:14px; color:#dde5f0;
+    font:12px/1.5 -apple-system,"Segoe UI",system-ui,sans-serif; user-select:none;
+    box-shadow:0 10px 34px rgba(0,0,0,.5);
+  }
+  .panel.hidden { display:none; }
+  .hd { display:flex; align-items:center; justify-content:space-between; margin-bottom:8px; }
+  .hd b { font-size:12.5px; letter-spacing:.4px; color:#fff; }
+  .hd b .gem { color:var(--accent); }
+  #fps { color:#8fa3bf; font-size:11px; font-variant-numeric:tabular-nums; }
+  .btns { display:flex; gap:6px; margin-bottom:10px; }
+  button {
+    background:rgba(255,255,255,.07); color:#e8eef7; border:1px solid rgba(255,255,255,.12);
+    border-radius:8px; padding:5px 10px; font:inherit; cursor:pointer;
+  }
+  button:hover { background:rgba(255,255,255,.15); }
+  button.primary { background:rgba(110,168,255,.18); border-color:rgba(110,168,255,.45); }
+  .row { display:flex; align-items:center; gap:8px; margin:7px 0; }
+  .row label { flex:0 0 58px; color:#aeb9cb; }
+  .row input[type=range] { flex:1; min-width:0; accent-color:var(--accent); height:14px; }
+  .row .val { flex:0 0 34px; text-align:right; color:#9fb0c8; font-variant-numeric:tabular-nums; }
+  .sec { border-top:1px solid rgba(255,255,255,.08); margin-top:9px; padding-top:8px; }
+  .sec .t { color:#c6d2e4; font-weight:600; display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  input[type=color] { width:32px; height:22px; padding:0; border:none; background:none; cursor:pointer; }
+  input[type=checkbox] { accent-color:var(--accent); width:14px; height:14px; margin:0; }
+  .lasers label { display:inline-flex; align-items:center; gap:3px; margin-left:4px; font-weight:600; cursor:pointer; }
+  .hint { margin-top:9px; color:#7f8ea6; font-size:10.5px; line-height:1.6;
+          border-top:1px solid rgba(255,255,255,.08); padding-top:7px; }
+  kbd { background:rgba(255,255,255,.1); border-radius:4px; padding:0 4px; font-size:10px; }
+  #hudBtn {
+    position:fixed; top:12px; right:12px; z-index:11; width:34px; height:34px; border-radius:10px;
+    font-size:16px; padding:0; display:flex; align-items:center; justify-content:center;
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div class="panel" id="hud">
+  <div class="hd"><b><span class="gem">◆</span> Diamond RT</b><span id="fps">— fps</span></div>
+  <div class="btns">
+    <button id="pauseBtn" class="primary">⏸ Pause</button>
+    <button id="resetBtn">⟲ Reset</button>
+  </div>
+  <div class="row">
+    <label for="ambient">Ambient</label>
+    <input type="range" id="ambient" min="0" max="1" step="0.01" value="0.35">
+    <span class="val" id="ambientVal">0.35</span>
+  </div>
+  <div class="row">
+    <label for="speed">Spin</label>
+    <input type="range" id="speed" min="-3" max="3" step="0.05" value="0.8">
+    <span class="val" id="speedVal">0.80</span>
+  </div>
+  <div class="sec">
+    <div class="t">
+      <input type="checkbox" id="spotOn" checked> Spotlight
+      <input type="color" id="spotColor" value="#ffffff" title="Spotlight color">
+      <input type="range" id="spotInt" min="0" max="4" step="0.05" value="2.2" title="Spotlight intensity" style="width:64px">
+    </div>
+  </div>
+  <div class="sec">
+    <div class="t">
+      <input type="checkbox" id="laserMaster" checked> Lasers
+      <span class="lasers">
+        <label style="color:#ff6b6b"><input type="checkbox" id="l0" checked>R</label>
+        <label style="color:#51e07a"><input type="checkbox" id="l1" checked>G</label>
+        <label style="color:#5b8cff"><input type="checkbox" id="l2" checked>B</label>
+      </span>
+    </div>
+  </div>
+  <div class="hint">
+    drag&nbsp;orbit · wheel&nbsp;zoom · <kbd>space</kbd>&nbsp;pause · <kbd>H</kbd>&nbsp;panel ·
+    <kbd>R</kbd>&nbsp;reset · <kbd>←→↑↓</kbd>&nbsp;orbit · <kbd>+/−</kbd>&nbsp;zoom
+  </div>
+</div>
+<button id="hudBtn" title="Toggle settings (H)">⚙</button>
+
+<script>
+"use strict";
+/* ============================================================
+   Ray-traced brilliant-cut diamond (WebGL2, single file)
+   - diamond = convex polyhedron, intersected as half-spaces
+   - per-channel (RGB) Snell refraction, exact dielectric Fresnel,
+     total internal reflection, Beer attenuation, dispersion
+   - floor light pools + caustics come from traced ray exits
+     (photon splat pass), shadow rays against the solid
+   ============================================================ */
+
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2', { antialias:false, alpha:false, depth:false, stencil:false });
+if (!gl) { document.body.innerHTML = '<p style="color:#fff;font:14px sans-serif;padding:2em">WebGL2 is not available in this browser.</p>'; throw new Error('WebGL2 unavailable'); }
+const floatExt = gl.getExtension('EXT_color_buffer_float');
+
+/* ---------------- vec/mat helpers ---------------- */
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1], a[2]*b[0]-a[0]*b[2], a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const l=Math.hypot(a[0],a[1],a[2])||1;return [a[0]/l,a[1]/l,a[2]/l];};
+function mul3(m,v){ return [
+  m[0]*v[0]+m[1]*v[1]+m[2]*v[2],
+  m[3]*v[0]+m[4]*v[1]+m[5]*v[2],
+  m[6]*v[0]+m[7]*v[1]+m[8]*v[2]]; }
+function matMul(a,b){ const r=new Array(9);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){ let s=0; for(let k=0;k<3;k++) s+=a[i*3+k]*b[k*3+j]; r[i*3+j]=s; } return r; }
+const rotX=a=>{const c=Math.cos(a),s=Math.sin(a);return [1,0,0, 0,c,s, 0,-s,c];};
+const rotY=a=>{const c=Math.cos(a),s=Math.sin(a);return [c,0,-s, 0,1,0, s,0,c];};
+
+/* ---------------- brilliant-cut geometry ----------------
+   Rings (r, z) with a concave profile => convex solid.
+   Triangulated; each triangle becomes one half-space plane. */
+const SEG = 16;
+const MAXP = 128;
+const CENTER = [0, 1.15, 0];          // diamond centre, hovering above floor y=0
+const TILT = 0.32;                    // fixed tilt of the spin axis
+
+function buildBrilliant(seg){
+  const rings = [
+    { z:  0.160, r: 0.300 },   // table edge
+    { z:  0.100, r: 0.415 },   // bezel / main break
+    { z:  0.000, r: 0.500 },   // girdle (max radius)
+    { z: -0.260, r: 0.240 },   // pavilion break
+  ];
+  const culet = [0, -0.435, 0];   // (x, height, z)
+  const verts = [], ringStart = [];
+  for (const rg of rings){
+    ringStart.push(verts.length);
+    for (let k=0;k<seg;k++){
+      const a = k/seg*Math.PI*2;
+      verts.push([Math.cos(a)*rg.r, rg.z, Math.sin(a)*rg.r]);
+    }
+  }
+  const cu = verts.length; verts.push(culet);
+  const topC = verts.length; verts.push([0, rings[0].z, 0]);
+  const tris = [];
+  for (let k=0;k<seg;k++) tris.push([topC, ringStart[0]+k, ringStart[0]+(k+1)%seg]);       // table fan
+  for (let r=0;r<rings.length-1;r++){
+    for (let k=0;k<seg;k++){
+      const a0=ringStart[r]+k, a1=ringStart[r]+(k+1)%seg, b0=ringStart[r+1]+k, b1=ringStart[r+1]+(k+1)%seg;
+      tris.push([a0,a1,b1]); tris.push([a0,b1,b0]);
+    }
+  }
+  for (let k=0;k<seg;k++) tris.push([ringStart[rings.length-1]+k, ringStart[rings.length-1]+(k+1)%seg, cu]);
+
+  const centroid = [0,0,0];
+  for (const v of verts){ centroid[0]+=v[0]; centroid[1]+=v[1]; centroid[2]+=v[2]; }
+  centroid[0]/=verts.length; centroid[1]/=verts.length; centroid[2]/=verts.length;
+
+  const planes = [], seen = new Set();
+  for (const t of tris){
+    const a=verts[t[0]], b=verts[t[1]], c=verts[t[2]];
+    let n = norm(cross(sub(b,a), sub(c,a)));
+    let d = dot(n, a);
+    if (dot(n, sub(centroid, a)) > 0){ n = [-n[0],-n[1],-n[2]]; d = -d; }   // make outward (solid: n·x <= d)
+    const key = n.map(x=>Math.round(x*1e4)).join(',')+','+Math.round(d*1e4);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    planes.push([n[0], n[1], n[2], d]);
+  }
+  // sanity: convexity — every vertex satisfies every plane
+  let ok = true;
+  for (const v of verts) for (const p of planes)
+    if (dot([p[0],p[1],p[2]], v) > p[3] + 1e-4){ ok = false; console.warn('non-convex vertex', v, p); }
+  console.log(`diamond: ${verts.length} verts, ${tris.length} tris, ${planes.length} planes, convex=${ok}`);
+  return { planes, count: planes.length };
+}
+const diamond = buildBrilliant(SEG);
+if (diamond.count > MAXP) throw new Error('too many planes');
+
+/* ---------------- GLSL ---------------- */
+const VS_FULL = `#version 300 es
+out vec2 vUv;
+void main(){
+  vec2 p = vec2(float((gl_VertexID<<1)&2), float(gl_VertexID&2));
+  vUv = p;
+  gl_Position = vec4(p*2.0-1.0, 0.0, 1.0);
+}`;
+
+const COMMON = `
+precision highp float;
+precision highp int;
+#define MAXP ${MAXP}
+#define EPS 1e-4
+
+uniform vec4 uPlanes[MAXP];   // world space: n·x <= d  (convex solid)
+uniform int  uPlaneCount;
+uniform float uFloorY;
+
+uniform vec3  uIOR;           // per-channel IOR (R,G,B) — dispersion
+uniform vec3  uAbsorb;        // Beer absorption per channel
+uniform float uAmbient;
+uniform vec3  uAmbientTint;
+
+uniform int   uSpotOn;
+uniform vec3  uSpotPos, uSpotDir, uSpotColor;
+uniform float uSpotInt, uSpotCosI, uSpotCosO;
+
+uniform int   uLaserMaster;
+uniform int   uLaserOn[3];
+uniform vec3  uLPos[3], uLDir[3], uLColor[3];
+uniform float uLLen[3], uLRadius[3], uLInt[3];
+
+uniform sampler2D uCaustic;
+uniform float uCausticExtent;
+uniform float uCausticBoost;
+
+/* closest/any intersection of ray with convex solid (half-space slab test) */
+bool hitSolid(vec3 o, vec3 d, float tmax, out float t0, out float t1, out int f0, out int f1){
+  float enter = -1e30, exit = 1e30;
+  int ei = -1, xi = -1;
+  for (int i = 0; i < MAXP; i++){
+    if (i >= uPlaneCount) break;
+    vec4 pl = uPlanes[i];
+    float nd = dot(pl.xyz, d);
+    if (abs(nd) < 1e-9){
+      if (dot(pl.xyz, o) - pl.w > 0.0) return false;   // parallel and outside this slab
+      continue;
+    }
+    float t = (pl.w - dot(pl.xyz, o)) / nd;
+    if (nd > 0.0){ if (t < exit){ exit = t; xi = i; } }
+    else         { if (t > enter){ enter = t; ei = i; } }
+    if (exit < enter) return false;
+  }
+  if (xi < 0) return false;
+  float a = max(enter, 0.0);
+  if (exit <= a + EPS) return false;
+  if (a >= tmax) return false;
+  t0 = a; t1 = min(exit, tmax);
+  f0 = (enter > 0.0) ? ei : -1;
+  f1 = xi;
+  return t1 > t0 + EPS;
+}
+
+/* nearest scene hit: 0 none, 1 floor, 2 solid */
+int sceneHit(vec3 o, vec3 d, float tmax, out float t, out int face){
+  float t0, t1; int f0, f1;
+  bool hs = hitSolid(o, d, tmax, t0, t1, f0, f1);
+  float tf = 1e30;
+  if (abs(d.y) > 1e-9){
+    float tt = (uFloorY - o.y) / d.y;
+    if (tt > EPS) tf = tt;
+  }
+  float ts = 1e30; int fs = -1;
+  if (hs){ if (t0 > EPS){ ts = t0; fs = f0; } else { ts = t1; fs = f1; } }
+  if (ts < tf && ts < tmax){ t = ts; face = fs; return 2; }
+  if (tf < tmax){ t = tf; face = -1; return 1; }
+  return 0;
+}
+
+/* exact dielectric Fresnel; eta = n_i / n_t */
+float fresnelD(float cosI, float eta){
+  float s2 = eta*eta*(1.0 - cosI*cosI);
+  if (s2 >= 1.0) return 1.0;                 // total internal reflection
+  float cosT = sqrt(1.0 - s2);
+  float rs = (eta*cosI - cosT) / (eta*cosI + cosT);
+  float rp = (cosI - eta*cosT) / (cosI + eta*cosT);
+  return 0.5*(rs*rs + rp*rp);
+}
+
+bool occluded(vec3 o, vec3 p){
+  vec3 d = p - o;
+  float dist = length(d);
+  if (dist < EPS) return false;
+  d /= dist;
+  float t0, t1; int f0, f1;
+  return hitSolid(o, d, dist - 2.0*EPS, t0, t1, f0, f1);
+}
+
+vec3 skyColor(vec3 d){
+  float h = clamp(d.y*0.5 + 0.5, 0.0, 1.0);
+  return uAmbient * uAmbientTint * mix(vec3(0.22,0.28,0.40), vec3(0.50,0.60,0.82), h);
+}
+
+vec3 shadeFloor(vec3 P){
+  vec3 alb = vec3(0.60, 0.615, 0.645);
+  vec3 N = vec3(0.0, 1.0, 0.0);
+  vec3 col = uAmbient * uAmbientTint * alb * 1.2;
+  if (uSpotOn == 1){
+    vec3 L = uSpotPos - P;
+    float dist = length(L);
+    vec3 ld = L / dist;
+    float ca = dot(-ld, uSpotDir);
+    float pool = smoothstep(uSpotCosO, uSpotCosI, ca);
+    if (pool > 0.0 && !occluded(P + N*EPS, uSpotPos)){
+      float att = uSpotInt / (1.0 + 0.08*dist*dist);
+      col += uSpotColor * (pool * att * max(dot(N, ld), 0.0)) * alb;
+    }
+  }
+  for (int i = 0; i < 3; i++){
+    if (uLaserMaster == 0 || uLaserOn[i] == 0) continue;
+    vec3 v = P - uLPos[i];
+    float t = dot(v, uLDir[i]);
+    if (t <= 0.0 || t >= uLLen[i]) continue;
+    float pd = length(v - uLDir[i]*t);
+    float pool = 1.0 - smoothstep(uLRadius[i]*0.5, uLRadius[i], pd);
+    if (pool <= 0.0) continue;
+    if (occluded(P + N*EPS, uLPos[i])) continue;      // diamond shadow in the beam
+    col += uLColor[i] * (uLInt[i] * pool * 0.55) * alb;
+  }
+  vec2 cuv = (P.xz + vec2(uCausticExtent*0.5)) / uCausticExtent;
+  if (cuv.x > 0.0 && cuv.x < 1.0 && cuv.y > 0.0 && cuv.y < 1.0)
+    col += texture(uCaustic, cuv).rgb * uCausticBoost * alb;   // traced-exit caustics
+  return col;
+}
+
+/* specular glints on the diamond surface from spotlight + laser beams */
+float glint(vec3 P, vec3 N, vec3 V, float F, int c){
+  float s = 0.0;
+  if (uSpotOn == 1){
+    vec3 L = uSpotPos - P;
+    float dist = length(L); vec3 ld = L / dist;
+    float ca = dot(-ld, uSpotDir);
+    if (ca > uSpotCosO && !occluded(P + N*EPS, uSpotPos)){
+      vec3 H = normalize(ld + V);
+      float sp = pow(max(dot(N, H), 0.0), 120.0);
+      s += F * sp * uSpotColor[c] * (uSpotInt / (1.0 + 0.08*dist*dist)) * smoothstep(uSpotCosO, uSpotCosI, ca);
+    }
+  }
+  for (int i = 0; i < 3; i++){
+    if (uLaserMaster == 0 || uLaserOn[i] == 0) continue;
+    vec3 v = P - uLPos[i];
+    float tt = dot(v, uLDir[i]);
+    if (tt <= 0.0 || tt >= uLLen[i]) continue;
+    float pd = length(v - uLDir[i]*tt);
+    if (pd > uLRadius[i]) continue;
+    if (occluded(P + N*EPS, uLPos[i])) continue;
+    vec3 H = normalize(-uLDir[i] + V);
+    float sp = pow(max(dot(N, H), 0.0), 120.0);
+    s += F * sp * uLColor[i][c] * uLInt[i] * (1.0 - smoothstep(uLRadius[i]*0.4, uLRadius[i], pd));
+  }
+  return s;
+}
+
+/* bounded secondary trace: follows refraction/TIR only (no Fresnel split) */
+float traceSimple(vec3 o, vec3 d, int c){
+  vec3 oo = o, dd = d;
+  float w = 1.0, path = 0.0;
+  for (int step = 0; step < 8; step++){
+    float t; int face;
+    int kind = sceneHit(oo, dd, 1e9, t, face);
+    if (kind == 0) return w * skyColor(dd)[c];
+    vec3 P = oo + dd*t;
+    if (kind == 1) return w * shadeFloor(P)[c];
+    vec3 N = normalize(uPlanes[face].xyz);
+    bool entering = dot(dd, N) < 0.0;
+    vec3 nn = entering ? N : -N;
+    float eta = entering ? 1.0/uIOR[c] : uIOR[c];
+    float cosI = clamp(-dot(dd, nn), 0.0, 1.0);
+    vec3 rf = refract(dd, nn, eta);
+    if (!entering) path += t;
+    w *= exp(-uAbsorb[c] * (entering ? 0.0 : t));
+    if (dot(rf, rf) < 1e-8){ dd = reflect(dd, nn); oo = P + dd*EPS; continue; }  // TIR
+    float F = fresnelD(cosI, eta);
+    w *= (1.0 - F);
+    dd = rf; oo = P + rf*EPS;
+    if (w < 1e-5) return 0.0;
+  }
+  return 0.0;
+}
+
+/* primary path for one channel: Fresnel split at first hit, then internal bounces */
+float tracePath(vec3 o, vec3 d, int c){
+  vec3 oo = o, dd = d;
+  float col = 0.0, w = 1.0, path = 0.0;
+  bool inside = false;
+  for (int step = 0; step < 14; step++){
+    float t; int face;
+    int kind = sceneHit(oo, dd, 1e9, t, face);
+    if (kind == 0){ col += w * skyColor(dd)[c]; return col; }
+    vec3 P = oo + dd*t;
+    if (kind == 1){ col += w * shadeFloor(P)[c]; return col; }
+    vec3 N = normalize(uPlanes[face].xyz);
+    bool entering = dot(dd, N) < 0.0;
+    vec3 nn = entering ? N : -N;
+    float eta = entering ? 1.0/uIOR[c] : uIOR[c];
+    float cosI = clamp(-dot(dd, nn), 0.0, 1.0);
+    vec3 rf = refract(dd, nn, eta);
+    float F = (dot(rf, rf) < 1e-8) ? 1.0 : fresnelD(cosI, eta);
+    if (!entering) path += t;
+    w *= exp(-uAbsorb[c] * (entering ? 0.0 : t));
+    if (step == 0 && entering) col += glint(P, nn, -dd, F, c);
+    if (entering && !inside){
+      inside = true;
+      col += w * F * traceSimple(P + nn*EPS, reflect(dd, nn), c);   // external reflection
+      if (F >= 1.0){ dd = reflect(dd, nn); oo = P + dd*EPS; continue; }
+      w *= (1.0 - F);
+      dd = rf; oo = P + rf*EPS;
+      continue;
+    }
+    if (F >= 1.0){ dd = reflect(dd, nn); oo = P + dd*EPS; continue; }  // TIR inside
+    col += w * (1.0 - F) * traceSimple(P + rf*EPS, rf, c);             // exit to scene
+    w *= F;
+    dd = reflect(dd, nn); oo = P + dd*EPS;                             // internal reflection
+    if (w < 1e-4) break;
+  }
+  return col;
+}
+
+/* photon path from a light: returns power reaching the floor after touching the diamond */
+float photonPath(vec3 o, vec3 d, float ior, float absorb, out vec3 hitP, out bool ok){
+  vec3 oo = o, dd = d;
+  float w = 1.0;
+  bool touched = false;
+  hitP = vec3(0.0); ok = false;
+  for (int b = 0; b < 8; b++){
+    float t; int face;
+    int kind = sceneHit(oo, dd, 1e9, t, face);
+    if (kind == 0) return 0.0;
+    vec3 P = oo + dd*t;
+    if (kind == 1){
+      if (touched){ hitP = P; ok = true; return w; }
+      return 0.0;
+    }
+    touched = true;
+    vec3 N = normalize(uPlanes[face].xyz);
+    bool entering = dot(dd, N) < 0.0;
+    vec3 nn = entering ? N : -N;
+    float eta = entering ? 1.0/ior : ior;
+    float cosI = clamp(-dot(dd, nn), 0.0, 1.0);
+    vec3 rf = refract(dd, nn, eta);
+    float F = (dot(rf, rf) < 1e-8) ? 1.0 : fresnelD(cosI, eta);
+    w *= exp(-absorb * t);
+    if (F >= 1.0){ dd = reflect(dd, nn); oo = P + dd*EPS; continue; }
+    w *= (1.0 - F);
+    dd = rf; oo = P + rf*EPS;
+  }
+  return 0.0;
+}
+`;
+
+const FS_MAIN = `#version 300 es
+${COMMON}
+uniform vec2  uResolution;
+uniform float uExposure;
+out vec4 fragColor;
+
+/* visible beam glow: analytic ray-vs-finite-cylinder, occluded by the diamond */
+vec3 beamGlow(vec3 o, vec3 d, float tHit){
+  vec3 acc = vec3(0.0);
+  for (int i = 0; i < 3; i++){
+    if (uLaserMaster == 0 || uLaserOn[i] == 0) continue;
+    vec3 pa = uLPos[i], pd = uLDir[i];
+    float r = uLRadius[i] * 1.25;                 // visual halo of the finite footprint
+    vec3 oc = o - pa;
+    float m = dot(d, pd), n = dot(oc, pd);
+    vec3 ocp = oc - n*pd;                          // oc perp to beam axis
+    vec3 dp  = d - m*pd;                           // d perp to beam axis
+    float A = dot(dp, dp);
+    if (A < 1e-9) continue;
+    float B = 2.0*dot(ocp, dp);
+    float C = dot(ocp, ocp) - r*r;
+    float disc = B*B - 4.0*A*C;
+    if (disc <= 0.0) continue;
+    float t = (-B - sqrt(disc)) / (2.0*A);
+    if (t < EPS) t = (-B + sqrt(disc)) / (2.0*A);
+    if (t < EPS || t > tHit) continue;
+    float s = dot(o + d*t - pa, pd);               // axial position along the beam
+    if (s < 0.0 || s > uLLen[i]) continue;
+    if (occluded(o + d*EPS, o + d*t)) continue;
+    float fade = 1.0 - 0.75*(t / uLLen[i]);
+    acc += uLColor[i] * (uLInt[i] * 0.045 * fade);
+  }
+  return acc;
+}
+
+void main(){
+  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
+  float aspect = uResolution.x / uResolution.y;
+  vec3 d = normalize(uCamFwd + (ndc.x*aspect*0.72)*uCamRight + (ndc.y*0.72)*uCamUp);
+  vec3 col;
+  col.r = tracePath(uCamPos, d, 0);
+  col.g = tracePath(uCamPos, d, 1);
+  col.b = tracePath(uCamPos, d, 2);
+  float th; int fh;
+  int kind = sceneHit(uCamPos, d, 1e9, th, fh);
+  float tHit = (kind == 0) ? 1e9 : th;
+  col += beamGlow(uCamPos, d, tHit);
+  col = 1.0 - exp(-col * uExposure);
+  fragColor = vec4(col, 1.0);
+}`;
+
+/* camera uniforms are used by the main fragment shader */
+const CAM_UNIFORMS = `
+uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd;
+`;
+const FS_MAIN_FULL = FS_MAIN.replace('uniform vec2  uResolution;', CAM_UNIFORMS + 'uniform vec2  uResolution;');
+
+const VS_PHOTON = `#version 300 es
+${COMMON}
+${CAM_UNIFORMS}
+uniform int   uPGrid;      // photons per side
+uniform int   uPKind;      // 0 = spotlight cone, 1 = laser beam
+uniform vec3  uPPos, uPDir, uPRight, uPUp;
+uniform float uPTan;       // spotlight: tan(outer half-angle)
+uniform float uPRadius;    // laser: beam radius
+uniform vec3  uPLightColor;
+uniform float uPInt;
+uniform int   uPChannel;   // -1 = all channels (white), else single monochromatic channel
+uniform vec3  uPIOR;       // per-channel IOR for this light
+out vec3 vCol;
+void main(){
+  int n = uPGrid;
+  int i = gl_VertexID / n, j = gl_VertexID % n;
+  vec2 g;
+  vec3 o, d;
+  if (uPKind == 0){
+    float u = (float(i)+0.5)/float(n), v = (float(j)+0.5)/float(n);
+    float r = sqrt(u), a = v*6.2831853;
+    g = r*vec2(cos(a), sin(a));
+    o = uPPos;
+    d = normalize(uPDir + (g.x*uPTan)*uPRight + (g.y*uPTan)*uPUp);
+  } else {
+    g = (vec2(float(i)+0.5, float(j)+0.5)/float(n))*2.0 - 1.0;
+    o = uPPos + (g.x*uPRadius*0.95)*uPRight + (g.y*uPRadius*0.95)*uPUp;
+    d = uPDir;
+  }
+  vec3 col = vec3(0.0);
+  vec3 hp = vec3(0.0);
+  bool ok = false;
+  for (int c = 0; c < 3; c++){
+    if (uPChannel >= 0 && uPChannel != c) continue;
+    vec3 p; bool okk;
+    float w = photonPath(o, d, uPIOR[c], uAbsorb[c], p, okk);
+    if (okk){ ok = true; hp = p; col[c] = w * uPLightColor[c] * uPInt / float(n*n); }
+  }
+  if (ok && col.r+col.g+col.b > 0.0){
+    vec2 cuv = (hp.xz + vec2(uCausticExtent*0.5)) / uCausticExtent;
+    gl_Position = vec4(clamp(cuv,0.0,1.0)*2.0-1.0, 0.0, 1.0);
+    gl_PointSize = 4.0;
+    vCol = col;
+  } else {
+    gl_Position = vec4(0.0, 0.0, 2.0, 1.0);   // clipped
+    vCol = vec3(0.0);
+  }
+}`;
+
+const FS_PHOTON = `#version 300 es
+precision highp float;
+in vec3 vCol;
+out vec4 fragColor;
+void main(){ fragColor = vec4(vCol, 1.0); }`;
+
+function compile(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    const log = gl.getShaderInfoLog(s);
+    console.error('shader compile error:\n' + log + '\n--- source ---\n' + src);
+    throw new Error('shader compile failed: ' + log);
+  }
+  return s;
+}
+function link(vs, fs){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)){
+    console.error('link error: ' + gl.getProgramInfoLog(p));
+    throw new Error('program link failed');
+  }
+  return p;
+}
+const progMain   = link(VS_FULL, FS_MAIN_FULL);
+const progPhoton = link(VS_PHOTON, FS_PHOTON);
+console.log('shaders compiled & linked OK');
+
+const uCache = new WeakMap();
+function U(prog, name){
+  let m = uCache.get(prog);
+  if (!m){ m = new Map(); uCache.set(prog, m); }
+  if (!m.has(name)) m.set(name, gl.getUniformLocation(prog, name));
+  return m.get(name);
+}
+
+/* dummy VBO so attribute-less draws are valid */
+const dummyVBO = gl.createBuffer();
+gl.bindBuffer(gl.ARRAY_BUFFER, dummyVBO);
+gl.bufferData(gl.ARRAY_BUFFER, new Uint8Array(4), gl.STATIC_DRAW);
+
+/* ---------------- caustic target (float if possible) ---------------- */
+const CAUSTIC_RES = 512;
+const CAUSTIC_EXTENT = 12.0;   // world units covered: [-6, 6] on x/z
+let causticTex, causticFBO;
+{
+  const internal = floatExt ? gl.RGBA16F : gl.RGBA8;
+  causticTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, causticTex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, internal, CAUSTIC_RES, CAUSTIC_RES);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  causticFBO = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, causticFBO);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, causticTex, 0);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (status !== gl.FRAMEBUFFER_COMPLETE)
+    console.warn('caustic FBO incomplete (' + status + '), floatExt=' + !!floatExt + ' — falling back');
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+/* ---------------- lights ---------------- */
+const SPOT = {
+  pos: [0, 3.7, 0.9],
+  target: [0, 0.85, 0],
+  cosI: 0.93, cosO: 0.80,
+};
+SPOT.dir = norm(sub(SPOT.target, SPOT.pos));
+function basis(dir){
+  const up = Math.abs(dir[1]) > 0.99 ? [1,0,0] : [0,1,0];
+  const r = norm(cross(dir, up));
+  const u = cross(r, dir);
+  return [r, u];
+}
+const [spotR, spotU] = basis(SPOT.dir);
+
+const LASERS = [
+  { pos: [-2.8, 1.75,  1.1], color: [1.0, 0.02, 0.02], ior: 2.409, int: 2.6, channel: 0 },  // red   650 nm
+  { pos: [ 2.7, 1.55, -1.3], color: [0.02, 1.0, 0.05], ior: 2.437, int: 2.6, channel: 1 },  // green 532 nm
+  { pos: [-0.7, 3.10, -2.7], color: [0.05, 0.15, 1.0], ior: 2.458, int: 2.6, channel: 2 },  // blue  450 nm
+];
+for (const L of LASERS){
+  L.dir = norm(sub(CENTER, L.pos));
+  L.len = 12;
+  L.radius = 0.05;
+  const [r, u] = basis(L.dir);
+  L.right = r; L.up = u;
+}
+
+const IOR_DIAMOND = [2.408, 2.426, 2.451];   // R, G, B
+const ABSORB = [0.05, 0.035, 0.075];         // Beer coefficients per channel
+
+/* ---------------- state ---------------- */
+const DEFAULTS = {
+  ambient: 0.35, speed: 0.8, paused: false,
+  spotOn: true, spotColor: '#ffffff', spotInt: 2.2,
+  laserMaster: true, laserOn: [true, true, true],
+  cam: { yaw: -0.65, pitch: 0.30, dist: 3.3, target: [0, 0.95, 0] },
+};
+const P = JSON.parse(JSON.stringify(DEFAULTS));
+let angle = 0;
+
+function hexToRgb(h){
+  return [parseInt(h.slice(1,3),16)/255, parseInt(h.slice(3,5),16)/255, parseInt(h.slice(5,7),16)/255];
+}
+
+/* ---------------- HUD wiring ---------------- */
+const $ = id => document.getElementById(id);
+const hud = $('hud'), fpsEl = $('fps');
+const pauseBtn = $('pauseBtn');
+
+function refreshPauseBtn(){ pauseBtn.textContent = P.paused ? '▶ Play' : '⏸ Pause'; }
+function bindRange(id, valId, fmt, apply){
+  const el = $(id);
+  el.addEventListener('input', () => { apply(parseFloat(el.value)); $(valId).textContent = fmt(parseFloat(el.value)); });
+}
+bindRange('ambient', 'ambientVal', v => v.toFixed(2), v => P.ambient = v);
+bindRange('speed',   'speedVal',   v => v.toFixed(2), v => P.speed = v);
+$('spotInt').addEventListener('input', () => { P.spotInt = parseFloat($('spotInt').value); });
+$('spotOn').addEventListener('input', e => P.spotOn = e.target.checked);
+$('spotColor').addEventListener('input', e => P.spotColor = e.target.value);
+$('laserMaster').addEventListener('input', e => P.laserMaster = e.target.checked);
+[0,1,2].forEach(i => $('l'+i).addEventListener('input', e => { P.laserOn[i] = e.target.checked; }));
+
+function setPaused(p){
+  P.paused = !!p;
+  refreshPauseBtn();
+}
+pauseBtn.addEventListener('click', () => { setPaused(!P.paused); pauseBtn.blur(); });
+
+function resetAll(){
+  Object.assign(P, JSON.parse(JSON.stringify(DEFAULTS)));
+  angle = 0;
+  $('ambient').value = P.ambient; $('ambientVal').textContent = P.ambient.toFixed(2);
+  $('speed').value = P.speed;     $('speedVal').textContent = P.speed.toFixed(2);
+  $('spotOn').checked = P.spotOn;
+  $('spotColor').value = P.spotColor;
+  $('spotInt').value = P.spotInt;
+  $('laserMaster').checked = P.laserMaster;
+  P.laserOn.forEach((v,i) => $('l'+i).checked = v);
+  setPaused(false);
+}
+$('resetBtn').addEventListener('click', () => { resetAll(); $('resetBtn').blur(); });
+
+function toggleHud(){ hud.classList.toggle('hidden'); }
+$('hudBtn').addEventListener('click', () => { toggleHud(); $('hudBtn').blur(); });
+
+/* ---------------- camera controls ---------------- */
+function camBasis(){
+  const c = P.cam;
+  const cp = Math.cos(c.pitch), sp = Math.sin(c.pitch);
+  const eye = [
+    c.target[0] + c.dist*cp*Math.sin(c.yaw),
+    c.target[1] + c.dist*sp,
+    c.target[2] + c.dist*cp*Math.cos(c.yaw),
+  ];
+  const fwd = norm(sub(c.target, eye));
+  const right = norm(cross(fwd, [0,1,0]));
+  const up = cross(right, fwd);
+  return { eye, fwd, right, up };
+}
+let dragging = false, lastX = 0, lastY = 0;
+canvas.addEventListener('pointerdown', e => {
+  dragging = true; lastX = e.clientX; lastY = e.clientY;
+  canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lastX, dy = e.clientY - lastY;
+  lastX = e.clientX; lastY = e.clientY;
+  P.cam.yaw   -= dx * 0.005;
+  P.cam.pitch  = Math.max(-1.45, Math.min(1.45, P.cam.pitch + dy * 0.005));
+});
+canvas.addEventListener('pointerup',   () => dragging = false);
+canvas.addEventListener('pointercancel', () => dragging = false);
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  P.cam.dist = Math.max(1.3, Math.min(9.0, P.cam.dist * Math.exp(e.deltaY * 0.001)));
+}, { passive: false });
+
+window.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'INPUT' && e.target.type === 'text')) return;
+  switch (e.key){
+    case ' ': e.preventDefault(); setPaused(!P.paused); break;
+    case 'h': case 'H': toggleHud(); break;
+    case 'r': case 'R': resetAll(); break;
+    case 'ArrowLeft':  e.preventDefault(); P.cam.yaw += 0.09; break;
+    case 'ArrowRight': e.preventDefault(); P.cam.yaw -= 0.09; break;
+    case 'ArrowUp':    e.preventDefault(); P.cam.pitch = Math.min(1.45, P.cam.pitch + 0.07); break;
+    case 'ArrowDown':  e.preventDefault(); P.cam.pitch = Math.max(-1.45, P.cam.pitch - 0.07); break;
+    case '+': case '=': e.preventDefault(); P.cam.dist = Math.max(1.3, P.cam.dist * 0.92); break;
+    case '-': case '_': e.preventDefault(); P.cam.dist = Math.min(9.0, P.cam.dist * 1.087); break;
+  }
+});
+
+/* ---------------- render ---------------- */
+const planeData = new Float32Array(MAXP * 4);
+function updatePlanes(){
+  const R = matMul(rotY(angle), rotX(TILT));
+  const ps = diamond.planes;
+  for (let i = 0; i < diamond.count; i++){
+    const n = [ps[i][0], ps[i][1], ps[i][2]], d = ps[i][3];
+    const nw = mul3(R, n);
+    const dw = d + dot(nw, CENTER);
+    planeData[i*4]   = nw[0];
+    planeData[i*4+1] = nw[1];
+    planeData[i*4+2] = nw[2];
+    planeData[i*4+3] = dw;
+  }
+}
+
+function setCommon(prog){
+  gl.uniform4fv(U(prog, 'uPlanes'), planeData);
+  gl.uniform1i(U(prog, 'uPlaneCount'), diamond.count);
+  gl.uniform1f(U(prog, 'uFloorY'), 0.0);
+  gl.uniform3f(U(prog, 'uIOR'), IOR_DIAMOND[0], IOR_DIAMOND[1], IOR_DIAMOND[2]);
+  gl.uniform3f(U(prog, 'uAbsorb'), ABSORB[0], ABSORB[1], ABSORB[2]);
+  gl.uniform1f(U(prog, 'uAmbient'), P.ambient);
+  gl.uniform3f(U(prog, 'uAmbientTint'), 0.30, 0.34, 0.42);
+  gl.uniform1i(U(prog, 'uSpotOn'), P.spotOn ? 1 : 0);
+  const sc = hexToRgb(P.spotColor);
+  gl.uniform3f(U(prog, 'uSpotPos'), SPOT.pos[0], SPOT.pos[1], SPOT.pos[2]);
+  gl.uniform3f(U(prog, 'uSpotDir'), SPOT.dir[0], SPOT.dir[1], SPOT.dir[2]);
+  gl.uniform3f(U(prog, 'uSpotColor'), sc[0], sc[1], sc[2]);
+  gl.uniform1f(U(prog, 'uSpotInt'), P.spotInt);
+  gl.uniform1f(U(prog, 'uSpotCosI'), SPOT.cosI);
+  gl.uniform1f(U(prog, 'uSpotCosO'), SPOT.cosO);
+  gl.uniform1i(U(prog, 'uLaserMaster'), P.laserMaster ? 1 : 0);
+  const lp=[], ld=[], lc=[], ll=[], lr=[], li=[], lo=[];
+  for (const L of LASERS){
+    lp.push(...L.pos); ld.push(...L.dir); lc.push(...L.color);
+    ll.push(L.len); lr.push(L.radius); li.push(L.int); lo.push(P.laserOn[LASERS.indexOf(L)] ? 1 : 0);
+  }
+  gl.uniform3fv(U(prog, 'uLPos'), lp);
+  gl.uniform3fv(U(prog, 'uLDir'), ld);
+  gl.uniform3fv(U(prog, 'uLColor'), lc);
+  gl.uniform1fv(U(prog, 'uLLen'), ll);
+  gl.uniform1fv(U(prog, 'uLRadius'), lr);
+  gl.uniform1fv(U(prog, 'uLInt'), li);
+  gl.uniform1iv(U(prog, 'uLaserOn'), lo);
+  gl.uniform1i(U(prog, 'uCaustic'), 0);
+  gl.uniform1f(U(prog, 'uCausticExtent'), CAUSTIC_EXTENT);
+  gl.uniform1f(U(prog, 'uCausticBoost'), floatExt ? 10.0 : 4.0);
+}
+
+function setCamera(prog){
+  const b = camBasis();
+  gl.uniform3f(U(prog, 'uCamPos'), b.eye[0], b.eye[1], b.eye[2]);
+  gl.uniform3f(U(prog, 'uCamRight'), b.right[0], b.right[1], b.right[2]);
+  gl.uniform3f(U(prog, 'uCamUp'), b.up[0], b.up[1], b.up[2]);
+  gl.uniform3f(U(prog, 'uCamFwd'), b.fwd[0], b.fwd[1], b.fwd[2]);
+  return b;
+}
+
+const SPOT_GRID = 44, LASER_GRID = 16;
+function renderPhotonPass(){
+  gl.bindFramebuffer(gl.FRAMEBUFFER, causticFBO);
+  gl.viewport(0, 0, CAUSTIC_RES, CAUSTIC_RES);
+  gl.clearColor(0, 0, 0, 0);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.enable(gl.BLEND);
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.useProgram(progPhoton);
+  setCommon(progPhoton);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, causticTex);
+  gl.disable(gl.DEPTH_TEST);
+
+  const draw = (n) => gl.drawArrays(gl.POINTS, 0, n * n);
+  if (P.spotOn){
+    const tanOuter = (1 - SPOT.cosO) / Math.sqrt(Math.max(1e-6, 1 - SPOT.cosO*SPOT.cosO));
+    gl.uniform1i(U(progPhoton, 'uPGrid'), SPOT_GRID);
+    gl.uniform1i(U(progPhoton, 'uPKind'), 0);
+    gl.uniform3f(U(progPhoton, 'uPPos'), SPOT.pos[0], SPOT.pos[1], SPOT.pos[2]);
+    gl.uniform3f(U(progPhoton, 'uPDir'), SPOT.dir[0], SPOT.dir[1], SPOT.dir[2]);
+    gl.uniform3f(U(progPhoton, 'uPRight'), spotR[0], spotR[1], spotR[2]);
+    gl.uniform3f(U(progPhoton, 'uPUp'), spotU[0], spotU[1], spotU[2]);
+    gl.uniform1f(U(progPhoton, 'uPTan'), tanOuter);
+    gl.uniform3f(U(progPhoton, 'uPLightColor'), ...hexToRgb(P.spotColor));
+    gl.uniform1f(U(progPhoton, 'uPInt'), P.spotInt);
+    gl.uniform1i(U(progPhoton, 'uPChannel'), -1);
+    gl.uniform3f(U(progPhoton, 'uPIOR'), IOR_DIAMOND[0], IOR_DIAMOND[1], IOR_DIAMOND[2]);
+    draw(SPOT_GRID);
+  }
+  if (P.laserMaster){
+    for (const L of LASERS){
+      if (!P.laserOn[LASERS.indexOf(L)]) continue;
+      gl.uniform1i(U(progPhoton, 'uPGrid'), LASER_GRID);
+      gl.uniform1i(U(progPhoton, 'uPKind'), 1);
+      gl.uniform3f(U(progPhoton, 'uPPos'), L.pos[0], L.pos[1], L.pos[2]);
+      gl.uniform3f(U(progPhoton, 'uPDir'), L.dir[0], L.dir[1], L.dir[2]);
+      gl.uniform3f(U(progPhoton, 'uPRight'), L.right[0], L.right[1], L.right[2]);
+      gl.uniform3f(U(progPhoton, 'uPUp'), L.up[0], L.up[1], L.up[2]);
+      gl.uniform1f(U(progPhoton, 'uPRadius'), L.radius);
+      gl.uniform3f(U(progPhoton, 'uPLightColor'), L.color[0], L.color[1], L.color[2]);
+      gl.uniform1f(U(progPhoton, 'uPInt'), L.int);
+      gl.uniform1i(U(progPhoton, 'uPChannel'), L.channel);
+      gl.uniform3f(U(progPhoton, 'uPIOR'), L.ior, L.ior, L.ior);
+      draw(LASER_GRID);
+    }
+  }
+  gl.disable(gl.BLEND);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+}
+
+function render(){
+  const w = canvas.width, h = canvas.height;
+  if (w === 0 || h === 0) return;
+  updatePlanes();
+  renderPhotonPass();
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, w, h);
+  gl.useProgram(progMain);
+  setCommon(progMain);
+  setCamera(progMain);
+  gl.uniform2f(U(progMain, 'uResolution'), w, h);
+  gl.uniform1f(U(progMain, 'uExposure'), 1.15);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, causticTex);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+}
+
+/* ---------------- resize / adaptive scale ---------------- */
+let renderScale = Math.min(window.devicePixelRatio || 1, 1.5);
+const scaleCap = Math.min(window.devicePixelRatio || 1, 1.5);
+function resize(){
+  const w = Math.max(1, Math.floor(canvas.clientWidth * renderScale));
+  const h = Math.max(1, Math.floor(canvas.clientHeight * renderScale));
+  if (canvas.width !== w || canvas.height !== h){ canvas.width = w; canvas.height = h; }
+}
+window.addEventListener('resize', resize);
+
+/* ---------------- main loop ---------------- */
+let last = performance.now(), fpsEMA = 60, fpsTimer = 0, adaptTimer = 0;
+function loop(now){
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (dt > 0) fpsEMA = fpsEMA * 0.95 + (1 / dt) * 0.05;
+  if (!P.paused) angle += P.speed * dt;
+  resize();
+  render();
+  fpsTimer += dt; adaptTimer += dt;
+  if (fpsTimer > 0.5){
+    fpsTimer = 0;
+    fpsEl.textContent = Math.round(fpsEMA) + ' fps';
+  }
+  if (adaptTimer > 2){
+    adaptTimer = 0;
+    if (fpsEMA < 22 && renderScale > 0.45) renderScale *= 0.8;
+    else if (fpsEMA > 55 && renderScale < scaleCap) renderScale = Math.min(scaleCap, renderScale * 1.15);
+  }
+  requestAnimationFrame(loop);
+}
+resize();
+requestAnimationFrame(loop);
+
+/* ---------------- debug / test hooks ---------------- */
+window.__app = {
+  p: P,
+  get angle(){ return angle; },
+  fps(){ return fpsEMA; },
+  set(key, value){
+    const map = {
+      ambient: 'ambient', speed: 'speed', spotInt: 'spotInt',
+      spotOn: 'spotOn', spotColor: 'spotColor',
+      laserMaster: 'laserMaster', l0: 'l0', l1: 'l1', l2: 'l2',
+    };
+    const id = map[key];
+    if (!id) throw new Error('unknown key ' + key);
+    const el = $(id);
+    if (el.type === 'checkbox') el.checked = !!value; else el.value = value;
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  },
+  setPaused, resetAll, toggleHud,
+  hudHidden(){ return hud.classList.contains('hidden'); },
+  worldToScreen(x, y, z){
+    const b = camBasis();
+    const v = sub([x, y, z], b.eye);
+    const cz = dot(v, b.fwd);
+    if (cz <= 0.01) return null;
+    const cx = dot(v, b.right), cy = dot(v, b.up);
+    const tanF = 0.72, aspect = canvas.width / canvas.height;
+    return [
+      (cx / (cz * tanF * aspect) * 0.5 + 0.5) * canvas.width,
+      (cy / (cz * tanF) * 0.5 + 0.5) * canvas.height,   // gl_FragCoord / readPixels convention (y up)
+    ];
+  },
+  readPixel(x, y){
+    render();
+    const px = new Uint8Array(4);
+    gl.readPixels(Math.round(x), Math.round(y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    return [px[0], px[1], px[2], px[3]];
+  },
+  avgRegion(x, y, w, h){
+    render();
+    const px = new Uint8Array(w * h * 4);
+    gl.readPixels(Math.round(x), Math.round(y), w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+    let r = 0, g = 0, b = 0;
+    for (let i = 0; i < w * h; i++){ r += px[i*4]; g += px[i*4+1]; b += px[i*4+2]; }
+    const n = w * h;
+    return [r / n, g / n, b / n];
+  },
+  laserFloorPoint(i){
+    const L = LASERS[i];
+    const t = (0 - L.pos[1]) / L.dir[1];
+    return [L.pos[0] + L.dir[0] * t, 0, L.pos[2] + L.dir[2] * t];
+  },
+};
+console.log('app ready');
+</script>
+</body>
+</html>

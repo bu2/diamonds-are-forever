@@ -1,0 +1,1016 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M6 3h12l4 6-10 12L2 9z' fill='%237cc4ff'/%3E%3C/svg%3E">
+<title>Brilliant — realtime ray-traced diamond</title>
+<style>
+  :root{
+    --bg:#05060a; --panel:rgba(16,18,26,.72); --panel-solid:#10121a;
+    --stroke:rgba(255,255,255,.10); --stroke2:rgba(255,255,255,.18);
+    --txt:#e8ebf2; --dim:#9aa3b5; --dim2:#6b7385;
+    --accent:#7cc4ff; --accent2:#bfe3ff;
+    --r:13px; --shadow:0 10px 40px rgba(0,0,0,.55);
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  html,body{margin:0;height:100%;background:var(--bg);overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,Helvetica,Arial,sans-serif;
+    color:var(--txt);}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+  #gl.drag{cursor:grabbing}
+  /* ---------- HUD ---------- */
+  #hud{position:fixed;top:14px;left:14px;z-index:10;width:268px;max-width:calc(100vw - 28px);
+    user-select:none;}
+  .bar{display:flex;align-items:center;gap:8px;padding:8px 10px;border-radius:var(--r);
+    background:var(--panel);backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);
+    border:1px solid var(--stroke);box-shadow:var(--shadow);}
+  .brand{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+  .gem{width:20px;height:20px;flex:0 0 auto;filter:drop-shadow(0 0 6px rgba(124,196,255,.55))}
+  .title{font-size:12.5px;font-weight:650;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .title small{display:block;font-size:9.5px;font-weight:500;color:var(--dim2);letter-spacing:.6px;text-transform:uppercase}
+  .iconbtn{width:32px;height:32px;flex:0 0 auto;display:grid;place-items:center;border-radius:9px;
+    border:1px solid var(--stroke);background:rgba(255,255,255,.04);color:var(--txt);cursor:pointer;
+    transition:background .15s,border-color .15s,transform .08s;}
+  .iconbtn:hover{background:rgba(255,255,255,.10);border-color:var(--stroke2)}
+  .iconbtn:active{transform:scale(.93)}
+  .iconbtn.on{background:rgba(124,196,255,.18);border-color:rgba(124,196,255,.5);color:var(--accent2)}
+  .iconbtn svg{width:17px;height:17px}
+  #panel{margin-top:8px;border-radius:var(--r);background:var(--panel);
+    backdrop-filter:blur(16px) saturate(1.3);-webkit-backdrop-filter:blur(16px) saturate(1.3);
+    border:1px solid var(--stroke);box-shadow:var(--shadow);overflow:hidden;
+    max-height:70vh;overflow-y:auto;transition:opacity .22s,transform .22s;transform-origin:top left;}
+  #panel.hide{opacity:0;transform:translateY(-8px) scale(.98);pointer-events:none;max-height:0;margin-top:0;border-width:0}
+  #panel::-webkit-scrollbar{width:8px}#panel::-webkit-scrollbar-thumb{background:rgba(255,255,255,.14);border-radius:8px}
+  .sec{padding:11px 13px;border-bottom:1px solid rgba(255,255,255,.055)}
+  .sec:last-child{border-bottom:0}
+  .lbl{display:flex;align-items:center;justify-content:space-between;font-size:10px;font-weight:600;
+    letter-spacing:.9px;text-transform:uppercase;color:var(--dim);margin-bottom:9px}
+  .val{font-variant-numeric:tabular-nums;color:var(--accent2);font-weight:600;letter-spacing:.2px;text-transform:none;font-size:11px}
+  .row{display:flex;align-items:center;gap:9px;margin:9px 0}
+  .row:first-of-type{margin-top:0}
+  .row .name{font-size:12px;color:var(--txt);flex:1}
+  input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:20px;background:transparent;cursor:pointer;margin:0}
+  input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;
+    background:linear-gradient(90deg,var(--accent) var(--p,50%),rgba(255,255,255,.14) var(--p,50%))}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+    background:#fff;margin-top:-5px;box-shadow:0 1px 5px rgba(0,0,0,.5),0 0 0 1px rgba(0,0,0,.2);transition:transform .1s}
+  input[type=range]::-webkit-slider-thumb:hover{transform:scale(1.18)}
+  input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:rgba(255,255,255,.14)}
+  input[type=range]::-moz-range-progress{height:4px;border-radius:4px;background:var(--accent)}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border:0;border-radius:50%;background:#fff;box-shadow:0 1px 5px rgba(0,0,0,.5)}
+  .sw{position:relative;width:38px;height:21px;flex:0 0 auto;border-radius:21px;cursor:pointer;
+    background:rgba(255,255,255,.13);border:1px solid var(--stroke);transition:background .18s}
+  .sw::after{content:"";position:absolute;top:2px;left:2px;width:15px;height:15px;border-radius:50%;
+    background:#cdd4e2;transition:transform .18s,background .18s;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+  .sw.on{background:rgba(124,196,255,.55);border-color:rgba(124,196,255,.6)}
+  .sw.on::after{transform:translateX(17px);background:#fff}
+  .sw.r.on{background:rgba(255,70,70,.6);border-color:rgba(255,90,90,.7)}
+  .sw.g.on{background:rgba(60,220,120,.55);border-color:rgba(80,230,140,.7)}
+  .sw.b.on{background:rgba(80,130,255,.6);border-color:rgba(100,150,255,.7)}
+  .chip{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--dim)}
+  .dot{width:9px;height:9px;border-radius:50%;box-shadow:0 0 7px currentColor}
+  input[type=color]{-webkit-appearance:none;appearance:none;width:30px;height:24px;border:1px solid var(--stroke2);
+    border-radius:7px;background:transparent;cursor:pointer;padding:0}
+  input[type=color]::-webkit-color-swatch-wrapper{padding:2px}
+  input[type=color]::-webkit-color-swatch{border:none;border-radius:5px}
+  input[type=color]::-moz-color-swatch{border:none;border-radius:5px}
+  .foot{display:flex;gap:6px;padding:10px 13px;flex-wrap:wrap}
+  .btn{flex:1;min-width:70px;padding:8px 10px;border-radius:9px;border:1px solid var(--stroke);
+    background:rgba(255,255,255,.05);color:var(--txt);font-size:12px;font-weight:600;cursor:pointer;
+    display:flex;align-items:center;justify-content:center;gap:6px;transition:background .15s,transform .08s}
+  .btn:hover{background:rgba(255,255,255,.11)}
+  .btn:active{transform:scale(.96)}
+  .btn svg{width:14px;height:14px}
+  .hint{font-size:10px;color:var(--dim2);line-height:1.5;padding:0 13px 11px}
+  .hint b{color:var(--dim);font-weight:600}
+  #stats{position:fixed;bottom:12px;left:14px;z-index:10;font-size:10.5px;color:var(--dim2);
+    font-variant-numeric:tabular-nums;letter-spacing:.3px;background:rgba(8,9,13,.5);
+    padding:5px 9px;border-radius:8px;border:1px solid rgba(255,255,255,.05);backdrop-filter:blur(8px);pointer-events:none}
+  #stats b{color:var(--dim);font-weight:600}
+  #badge{position:fixed;top:14px;right:14px;z-index:10;font-size:10px;letter-spacing:1.4px;text-transform:uppercase;
+    color:var(--dim2);background:rgba(8,9,13,.5);padding:6px 10px;border-radius:8px;border:1px solid rgba(255,255,255,.06);
+    backdrop-filter:blur(8px);pointer-events:none;transition:color .3s}
+  #badge.dark{color:#8fa0bd}
+  #err{position:fixed;inset:0;z-index:50;display:none;place-items:center;background:#05060a;padding:24px;text-align:center}
+  #err div{max-width:520px;font-size:13px;color:#ff9b9b;line-height:1.6;white-space:pre-wrap;font-family:ui-monospace,monospace}
+  @media (max-width:520px){
+    #hud{width:calc(100vw - 28px)}
+    #badge{display:none}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud">
+  <div class="bar">
+    <div class="brand">
+      <svg class="gem" viewBox="0 0 24 24" fill="none"><path d="M6 3h12l4 6-10 12L2 9l4-6z" stroke="#9fd0ff" stroke-width="1.3" stroke-linejoin="round"/><path d="M2 9h20M9 3l3 6 3-6M12 9l0 12M6 3l6 6 6-6" stroke="#7cc4ff" stroke-width="1" opacity=".8"/></svg>
+      <div class="title">Brilliant<small>WebGL2 · path-traced</small></div>
+    </div>
+    <button class="iconbtn" id="btnPause" title="Pause / resume (Space)" aria-label="Pause or resume">
+      <svg id="icPause" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg>
+      <svg id="icPlay" viewBox="0 0 24 24" fill="currentColor" style="display:none"><path d="M8 5v14l11-7z"/></svg>
+    </button>
+    <button class="iconbtn" id="btnReset" title="Reset scene & camera (R)" aria-label="Reset">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>
+    </button>
+    <button class="iconbtn on" id="btnSettings" title="Toggle settings (S)" aria-label="Toggle settings" aria-expanded="true">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.6 1.6 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.6 1.6 0 0 0-2.7 1.1V21a2 2 0 1 1-4 0v-.1A1.6 1.6 0 0 0 7 19.4a1.6 1.6 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1A1.6 1.6 0 0 0 3 15a1.6 1.6 0 0 0-1.1-2.7H3a2 2 0 1 1 0-4h.1A1.6 1.6 0 0 0 4.6 7a1.6 1.6 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1A1.6 1.6 0 0 0 9 3h.1A1.6 1.6 0 0 0 11 1.9V3a2 2 0 1 1 4 0v.1A1.6 1.6 0 0 0 17 4.6a1.6 1.6 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1A1.6 1.6 0 0 0 21 9v.1A1.6 1.6 0 0 0 22.1 11H21a2 2 0 1 1 0 4h-.1a1.6 1.6 0 0 0-1.5 1z"/></svg>
+    </button>
+  </div>
+
+  <div id="panel">
+    <div class="sec">
+      <div class="lbl">Rotation <span class="val" id="vSpeed">0.35 rev/s</span></div>
+      <input type="range" id="speed" min="0" max="1.5" step="0.01" value="0.35">
+    </div>
+
+    <div class="sec">
+      <div class="lbl">Ambient light <span class="val" id="vAmbient">0.06</span></div>
+      <input type="range" id="ambient" min="0" max="0.6" step="0.005" value="0.06">
+      <div class="hint" style="padding:6px 0 0">Set to <b>0</b> for true dark mode — only real light sources remain.</div>
+    </div>
+
+    <div class="sec">
+      <div class="lbl">Top spotlight</div>
+      <div class="row">
+        <span class="name">Power</span>
+        <div class="sw on" id="spotOn" role="switch" aria-checked="true" tabindex="0"></div>
+        <input type="color" id="spotColor" value="#ffffff" title="Spotlight color" aria-label="Spotlight color">
+      </div>
+      <div class="row"><span class="chip">Intensity</span><span class="val" id="vSpot">2.6</span></div>
+      <input type="range" id="spotInt" min="0" max="6" step="0.05" value="2.6">
+    </div>
+
+    <div class="sec">
+      <div class="lbl">Lasers <span class="val" id="vLaser">RGB</span></div>
+      <div class="row">
+        <span class="name">Master</span>
+        <div class="sw on" id="laserOn" role="switch" aria-checked="true" tabindex="0"></div>
+      </div>
+      <div class="row" style="gap:12px">
+        <span class="chip"><span class="dot" style="color:#ff4646;background:#ff4646"></span>R</span>
+        <div class="sw r on" id="laserR" role="switch" aria-checked="true" tabindex="0"></div>
+        <span class="chip"><span class="dot" style="color:#3cdc78;background:#3cdc78"></span>G</span>
+        <div class="sw g on" id="laserG" role="switch" aria-checked="true" tabindex="0"></div>
+        <span class="chip"><span class="dot" style="color:#5082ff;background:#5082ff"></span>B</span>
+        <div class="sw b on" id="laserB" role="switch" aria-checked="true" tabindex="0"></div>
+      </div>
+    </div>
+
+    <div class="sec">
+      <div class="lbl">Render <span class="val" id="vQuality">auto</span></div>
+      <div class="row"><span class="chip">Resolution scale</span><span class="val" id="vScale">1.00×</span></div>
+      <input type="range" id="scale" min="0.4" max="1.6" step="0.05" value="1.0">
+      <div class="row" style="margin-top:10px">
+        <span class="name">Adaptive performance</span>
+        <div class="sw on" id="adaptive" role="switch" aria-checked="true" tabindex="0"></div>
+      </div>
+    </div>
+
+    <div class="foot">
+      <button class="btn" id="btnReset2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 4v5h5"/></svg>Reset</button>
+      <button class="btn" id="btnPause2"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="5" width="4" height="14" rx="1"/></svg><span id="pauseTxt">Pause</span></button>
+    </div>
+    <div class="hint"><b>Drag</b> orbit · <b>Wheel / pinch</b> zoom · <b>Space</b> pause · <b>R</b> reset · <b>S</b> settings<br>
+      Snell · exact dielectric Fresnel · TIR · RGB dispersion · Beer–Lambert · photon-mapped caustics</div>
+  </div>
+</div>
+
+<div id="badge">physically based</div>
+<div id="stats"><b>—</b> fps · <b>—</b> · <b>—</b> photons</div>
+<div id="err"><div id="errmsg"></div></div>
+
+<script>
+"use strict";
+/* =========================================================================
+   Brilliant-cut convex solid as intersection of 73 half-spaces dot(n,p)<=d.
+   Girdle radius = 1. Crown up (+y), pavilion down to a pointed culet.
+   Verified offline: V=57 E=128 F=73 chi=2, correct facet topology.
+   ========================================================================= */
+const D2R = Math.PI/180;
+function buildDiamond(){
+  const R=1.0, gTop=0.06, crownH=0.30, H=gTop+crownH;
+  const alpha=34.5*D2R, beta=40.75*D2R, pavD=R*Math.tan(beta);
+  const starLen=0.55, lgLen=0.77;
+  const rt=R-crownH/Math.tan(alpha);
+  const dB=Math.sin(alpha)*R+Math.cos(alpha)*gTop;
+  const hs=H-starLen*(H-gTop);
+  const rs=(dB-Math.cos(alpha)*hs)/(Math.sin(alpha)*Math.cos(22.5*D2R));
+  const gamma=Math.atan((H-hs)/(rs-rt*Math.cos(22.5*D2R)));
+  const yL=-lgLen*pavD, dMain=Math.sin(beta)*R;
+  const rL=(dMain+Math.cos(beta)*yL)/(Math.sin(beta)*Math.cos(22.5*D2R));
+  const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+  const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+  const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+  const nrm=a=>{const l=Math.hypot(a[0],a[1],a[2]);return[a[0]/l,a[1]/l,a[2]/l];};
+  const polar=(r,az,y)=>[r*Math.cos(az),y,r*Math.sin(az)];
+  const P=[];
+  const add=(n,d)=>{const u=nrm(n);P.push(u[0],u[1],u[2],d);};
+  const through=(p0,p1,p2,hint)=>{let n=nrm(cross(sub(p1,p0),sub(p2,p0)));
+    if(dot(n,sub(hint,p0))<0)n=[-n[0],-n[1],-n[2]];add(n,dot(n,p0));};
+  add([0,1,0],H); // table
+  for(let k=0;k<8;k++){
+    const th=k*45*D2R, ph=(k*45+22.5)*D2R;
+    add([Math.sin(alpha)*Math.cos(th),Math.cos(alpha),Math.sin(alpha)*Math.sin(th)],dB); // bezel
+    add([Math.sin(gamma)*Math.cos(ph),Math.cos(gamma),Math.sin(gamma)*Math.sin(ph)],
+        Math.sin(gamma)*rs+Math.cos(gamma)*hs); // star
+    add([Math.sin(beta)*Math.cos(th),-Math.cos(beta),Math.sin(beta)*Math.sin(th)],dMain); // pavilion main
+  }
+  for(let j=0;j<16;j++){const ps=(j*22.5+11.25)*D2R;
+    add([Math.cos(ps),0,Math.sin(ps)],R*Math.cos(11.25*D2R));} // girdle
+  for(let k=0;k<8;k++){
+    const th=k*45*D2R, th1=(k+1)*45*D2R, ph=(k*45+22.5)*D2R;
+    const Sk=polar(rs,ph,hs),Gk=polar(R,th,gTop),Gm=polar(R,ph,gTop),Gk1=polar(R,th1,gTop);
+    through(Sk,Gk,Gm,polar(2,ph,1)); through(Sk,Gm,Gk1,polar(2,ph,1)); // upper girdle
+    const Bk=polar(R,th,0),Bm=polar(R,ph,0),Bk1=polar(R,th1,0),Lk=polar(rL,ph,yL);
+    through(Bk,Bm,Lk,polar(2,ph,-1)); through(Bm,Bk1,Lk,polar(2,ph,-1)); // lower girdle
+  }
+  return {planes:new Float32Array(P), count:P.length/4,
+          boundC:[0,-0.25,0], boundR:1.07, tableH:H, culet:-pavD};
+}
+const DIAMOND = buildDiamond();
+const NPLANES = DIAMOND.count; // 73
+
+/* ---------------- WebGL2 boot ---------------- */
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2',{antialias:false,alpha:false,depth:false,stencil:false,
+  premultipliedAlpha:false,preserveDrawingBuffer:true,powerPreference:'high-performance'});
+function fail(msg){const e=document.getElementById('err');e.style.display='grid';
+  document.getElementById('errmsg').textContent=msg;throw new Error(msg);}
+if(!gl) fail('WebGL2 is not available in this browser.');
+const extCBF = gl.getExtension('EXT_color_buffer_float');
+const extFL  = gl.getExtension('OES_texture_float_linear');
+if(!extCBF) fail('EXT_color_buffer_float is required for HDR caustics.');
+
+function compile(type,src){const s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);
+  if(!gl.getShaderParameter(s,gl.COMPILE_STATUS)){
+    fail((type===gl.VERTEX_SHADER?'VERTEX':'FRAGMENT')+' SHADER ERROR:\n'+gl.getShaderInfoLog(s)+'\n\n'+
+      src.split('\n').map((l,i)=>(i+1)+': '+l).join('\n'));}
+  return s;}
+function program(vs,fs){const p=gl.createProgram();
+  gl.attachShader(p,compile(gl.VERTEX_SHADER,vs));gl.attachShader(p,compile(gl.FRAGMENT_SHADER,fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)) fail('LINK ERROR:\n'+gl.getProgramInfoLog(p));
+  p.u={};const n=gl.getProgramParameter(p,gl.ACTIVE_UNIFORMS);
+  for(let i=0;i<n;i++){const info=gl.getActiveUniform(p,i);const nm=info.name.replace(/\[0\]$/,'');
+    p.u[nm]=gl.getUniformLocation(p,info.name);}
+  return p;}
+
+/* ---------------- shared GLSL chunks ---------------- */
+const COMMON = `
+precision highp float;
+precision highp int;
+#define NPL ${NPLANES}
+uniform vec4 uPlanes[NPL];
+uniform mat3 uRot, uRotInv;
+uniform vec3 uCenter; uniform float uScale;
+const vec3 BC = vec3(0.0,-0.25,0.0); const float BR = 1.07;
+const vec3 IOR = vec3(2.407,2.417,2.435);   // R,G,B diamond dispersion (C,D,F lines)
+const vec3 SIGMA = vec3(0.030,0.020,0.014); // Beer absorption per unit length
+const float FLOOR_EXT = 6.0;
+
+vec3 toLocal(vec3 p){ return uRotInv*(p-uCenter)/uScale; }
+vec3 toLocalDir(vec3 d){ return normalize(uRotInv*d); }
+vec3 toWorld(vec3 p){ return uCenter + uRot*(p*uScale); }
+vec3 toWorldDir(vec3 d){ return normalize(uRot*d); }
+
+struct Hit{ float tN,tF; int iN,iF; bool hit; };
+Hit convex(vec3 ro, vec3 rd){
+  Hit h; h.tN=-1e9; h.tF=1e9; h.iN=-1; h.iF=-1; h.hit=false;
+  // bounding-sphere reject
+  vec3 oc=ro-BC; float b=dot(oc,rd); float c=dot(oc,oc)-BR*BR;
+  if(b*b-c < 0.0) return h;
+  for(int i=0;i<NPL;i++){
+    vec3 n=uPlanes[i].xyz; float d=uPlanes[i].w;
+    float nd=dot(n,rd); float pd=dot(n,ro)-d;
+    if(abs(nd)<1e-7){ if(pd>0.0) return h; continue; }
+    float t=-pd/nd;
+    if(nd<0.0){ if(t>h.tN){h.tN=t;h.iN=i;} }
+    else      { if(t<h.tF){h.tF=t;h.iF=i;} }
+    if(h.tN>h.tF) return h;
+  }
+  h.hit = (h.tF>0.0);
+  return h;
+}
+float fresnel(float cosI, float etaI, float etaT){
+  float r=etaI/etaT; float sinT2=r*r*(1.0-cosI*cosI);
+  if(sinT2>=1.0) return 1.0;             // total internal reflection
+  float cosT=sqrt(1.0-sinT2);
+  float rs=(etaI*cosI-etaT*cosT)/(etaI*cosI+etaT*cosT);
+  float rp=(etaI*cosT-etaT*cosI)/(etaI*cosT+etaT*cosI);
+  return clamp(0.5*(rs*rs+rp*rp),0.0,1.0);
+}
+uint hashu(uint x){ x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16; return x; }
+float rnd(inout uint s){ s=hashu(s); return float(s)*(1.0/4294967296.0); }
+`;
+
+/* ---------------- scene / lighting uniforms (shared decl) ---------------- */
+const SCENE_DECL = `
+uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd;
+uniform float uTanFov, uAspect;
+uniform vec2 uRes;
+uniform float uAmbient; uniform vec3 uAmbientCol;
+uniform float uSpotOn; uniform vec3 uSpotCol, uSpotPos, uSpotDir;
+uniform float uSpotInt, uSpotCosO, uSpotCosI, uSpotRad;
+uniform float uLaserOn; uniform vec3 uLaserRGB;
+uniform vec3 uLaserPos[3]; uniform vec3 uLaserDir[3]; uniform float uLaserRad;
+uniform vec3 uLaserCol[3];
+uniform float uExposure;
+uniform sampler2D uCaustic;
+uniform float uCausticGain;
+uniform float uDebug;
+`;
+
+/* environment radiance seen by a ray leaving a surface (no shadow tracing) */
+const ENV_FN = `
+vec3 spotEmitter(vec3 p, vec3 d){
+  if(uSpotOn<0.5) return vec3(0.0);
+  // intersect spotlight disk plane (facing uSpotDir)
+  float denom=dot(d,uSpotDir);
+  if(denom>-1e-4) return vec3(0.0);
+  float t=dot(uSpotPos-p,uSpotDir)/denom;
+  if(t<0.0) return vec3(0.0);
+  vec3 hp=p+d*t; vec3 r=hp-uSpotPos;
+  // remove component along dir
+  r-=uSpotDir*dot(r,uSpotDir);
+  float rr=length(r);
+  if(rr>uSpotRad) return vec3(0.0);
+  float edge=smoothstep(uSpotRad,uSpotRad*0.6,rr);
+  return uSpotCol*uSpotInt*6.0*edge;
+}
+vec3 laserEmitter(vec3 p, vec3 d){
+  vec3 acc=vec3(0.0);
+  for(int i=0;i<3;i++){
+    if(uLaserOn<0.5 || uLaserRGB[i]<0.5) continue;
+    vec3 oc=uLaserPos[i]-p; float t=dot(oc,d); if(t<0.0) continue;
+    vec3 cp=p+d*t; float dd=length(cp-uLaserPos[i]);
+    if(dd<uLaserRad*2.2){
+      float g=exp(-(dd*dd)/(uLaserRad*uLaserRad*1.6));
+      acc+=uLaserCol[i]*g*3.0;
+    }
+  }
+  return acc;
+}
+vec3 background(vec3 d){
+  float h=clamp(d.y*0.5+0.5,0.0,1.0);
+  vec3 sky=mix(vec3(0.012,0.014,0.022),vec3(0.05,0.062,0.092),pow(h,1.4));
+  return sky*uAmbient*3.0;
+}
+vec3 floorShade(vec3 p, float primary){
+  vec2 uv=p.xz/FLOOR_EXT*0.5+0.5;
+  vec3 caus=vec3(0.0);
+  if(uv.x>0.0&&uv.x<1.0&&uv.y>0.0&&uv.y<1.0){
+    caus=texture(uCaustic,uv).rgb*uCausticGain;
+  }
+  // direct spotlight with cone + distance + optional hard shadow
+  vec3 direct=vec3(0.0);
+  if(uSpotOn>0.5){
+    vec3 L=uSpotPos-p; float dist=length(L); L/=dist;
+    float cosA=dot(-L,uSpotDir);
+    float cone=smoothstep(uSpotCosO,uSpotCosI,cosA);
+    if(cone>0.0){
+      float shadow=1.0;
+      if(primary>0.5){
+        // 4-tap area-light shadow (finite source -> soft penumbra)
+        vec3 t1=normalize(cross(L,vec3(0.0,1.0,0.0001))); vec3 t2=cross(L,t1);
+        float acc=0.0;
+        for(int k=0;k<4;k++){
+          float ang=float(k)*1.5708+0.4; float rr=uSpotRad*0.8*sqrt((float(k)+0.5)*0.25);
+          vec3 sp=uSpotPos+(t1*cos(ang)+t2*sin(ang))*rr;
+          vec3 Ld=normalize(sp-p); float dm=length(sp-p);
+          vec3 lr=toLocal(p+Ld*0.02); vec3 ld=toLocalDir(Ld);
+          Hit sh=convex(lr,ld); float tmax=dm/uScale; float blocked=0.0;
+          if(sh.hit && sh.tN>0.0 && sh.tN<tmax) blocked=1.0;
+          else if(sh.hit && sh.tN<0.0 && sh.tF>0.0 && sh.tF<tmax) blocked=1.0;
+          acc+=1.0-blocked;
+        }
+        shadow=acc*0.25;
+      }
+      float atten=(uSpotInt*6.2)/(3.14159*pow(dist*sqrt(max(1e-4,1.0-uSpotCosO*uSpotCosO))/uSpotCosO,2.0)+0.5);
+      direct+=uSpotCol*cone*atten*shadow*max(L.y,0.0);
+    }
+  }
+  // laser direct floor spots (where a beam reaches the floor)
+  for(int i=0;i<3;i++){
+    if(uLaserOn<0.5||uLaserRGB[i]<0.5) continue;
+    vec3 D=uLaserDir[i];
+    if(D.y<-1e-3){
+      float t=(0.0-uLaserPos[i].y)/D.y;
+      if(t>0.0){ vec3 fp=uLaserPos[i]+D*t;
+        float dd=length(p.xz-fp.xz);
+        direct+=uLaserCol[i]*exp(-(dd*dd)/(uLaserRad*uLaserRad*2.0))*0.6;
+      }
+    }
+  }
+  vec3 albedo=vec3(0.55,0.56,0.60);
+  vec3 amb=uAmbientCol*uAmbient;
+  float rad=1.0-smoothstep(FLOOR_EXT*0.55,FLOOR_EXT*1.05,length(p.xz));
+  return albedo*(caus+direct+amb)*rad;
+}
+vec3 envRadiance(vec3 p, vec3 d, float primary){
+  vec3 col=background(d);
+  col+=spotEmitter(p,d);
+  col+=laserEmitter(p,d);
+  if(d.y<-1e-4){
+    float t=(0.0-p.y)/d.y;
+    if(t>0.0){ vec3 fp=p+d*t; col+=floorShade(fp,primary)*exp(-t*0.015); }
+  }
+  return col;
+}
+`;
+
+/* ---------------- backward diamond trace (camera) ---------------- */
+const TRACE_FN = `
+vec3 traceChannel(vec3 roL, vec3 rdL, int ch, float primary){
+  float n = ch==0?IOR.x:(ch==1?IOR.y:IOR.z);
+  float sigma = ch==0?SIGMA.x:(ch==1?SIGMA.y:SIGMA.z);
+  Hit h=convex(roL,rdL);
+  if(!h.hit || h.tN<0.0){
+    // miss (or started inside) -> environment
+    return envRadiance(toWorld(roL),toWorldDir(rdL),primary);
+  }
+  float t=h.tN; vec3 pL=roL+rdL*t; vec3 Nl=uPlanes[h.iN].xyz;
+  vec3 pW=toWorld(pL); vec3 Nw=toWorldDir(Nl);
+  vec3 rdW=toWorldDir(rdL);
+  float cosI=clamp(dot(-rdW,Nw),0.0,1.0);
+  float F=fresnel(cosI,1.0,n);
+  vec3 refl=reflect(rdW,Nw);
+  vec3 col=F*envRadiance(pW+Nw*0.002,refl,primary);
+  vec3 tdir=refract(rdW,Nw,1.0/n);
+  if(dot(tdir,tdir)<1e-6) return col;
+  vec3 thr=vec3(1.0-F);
+  vec3 posL=pL+toLocalDir(tdir)*0.0015;
+  vec3 dirL=toLocalDir(tdir);
+  for(int b=0;b<12;b++){
+    Hit e=convex(posL,dirL);
+    if(!e.hit || e.tF<=0.0) break;
+    float dist=e.tF;
+    vec3 exitL=posL+dirL*dist;
+    thr*=exp(-sigma*dist*uScale);
+    vec3 nExL=uPlanes[e.iF].xyz;
+    vec3 exitW=toWorld(exitL); vec3 nExW=toWorldDir(nExL); vec3 dirW=toWorldDir(dirL);
+    float cosE=clamp(dot(dirW,nExW),0.0,1.0);
+    float Fe=fresnel(cosE,n,1.0);
+    if(Fe>=0.999){                       // TIR
+      dirL=normalize(toLocalDir(reflect(dirW,nExW)));
+      posL=exitL+dirL*0.0015;
+      continue;
+    }
+    vec3 outW=refract(dirW,-nExW,n);
+    if(dot(outW,outW)>1e-6){
+      vec3 c=envRadiance(exitW+nExW*0.002,outW,primary);
+      col+=thr*(1.0-Fe)*c;
+    }
+    thr*=Fe;
+    if(max(thr.r,max(thr.g,thr.b))<0.008) break;
+    dirL=normalize(toLocalDir(reflect(dirW,nExW)));
+    posL=exitL+dirL*0.0015;
+  }
+  return col;
+}
+vec3 shadeDiamond(vec3 ro, vec3 rd, float primary){
+  vec3 roL=toLocal(ro), rdL=toLocalDir(rd);
+  vec3 r=traceChannel(roL,rdL,0,primary);
+  vec3 g=traceChannel(roL,rdL,1,primary);
+  vec3 b=traceChannel(roL,rdL,2,primary);
+  return vec3(r.r,g.g,b.b);
+}
+`;
+
+/* ---------------- volumetric beams ---------------- */
+const BEAM_FN = `
+vec3 beamScatter(vec3 ro, vec3 rd, float tMax){
+  vec3 acc=vec3(0.0);
+  if(uLaserOn>0.5){
+    for(int i=0;i<3;i++){
+      if(uLaserRGB[i]<0.5) continue;
+      vec3 P=uLaserPos[i], D=uLaserDir[i];
+      // closest approach between camera ray and beam axis line
+      vec3 w=ro-P;
+      float a=dot(rd,rd), b=dot(rd,D), c=dot(D,D), d=dot(rd,w), e=dot(D,w);
+      float den=a*c-b*b;
+      float sc = den>1e-6 ? (b*e-c*d)/den : 0.0; // param on camera ray
+      float tc = (a*e-b*d)/den;                 // param on beam axis
+      float len=6.0;
+      if(tc<0.0||tc>len) continue;
+      if(sc<0.0) continue;
+      vec3 cp=ro+rd*sc; vec3 bp=P+D*tc;
+      float dist=length(cp-bp);
+      float rr=uLaserRad*2.6;
+      if(dist>rr) continue;
+      float t0=max(sc-rr,0.0), t1=min(sc+rr,tMax);
+      if(t1<=t0) continue;
+      float g=exp(-(dist*dist)/(uLaserRad*uLaserRad*1.3));
+      acc+=uLaserCol[i]*g*(t1-t0)*0.5;
+    }
+  }
+  // faint spotlight cone shaft (short raymarch, single scatter)
+  if(uSpotOn>0.5){
+    float tEnd=min(tMax,20.0);
+    float step=tEnd/12.0;
+    float tanO=sqrt(max(1e-4,1.0-uSpotCosO*uSpotCosO))/uSpotCosO;
+    vec3 acc2=vec3(0.0);
+    for(int i=0;i<12;i++){
+      float t=(float(i)+0.5)*step;
+      vec3 q=ro+rd*t;
+      vec3 v=q-uSpotPos;
+      float along=dot(v,uSpotDir);
+      if(along<=0.0) continue;
+      float radial=length(v-uSpotDir*along);
+      float coneR=along*tanO;
+      float dens=smoothstep(coneR,coneR*0.45,radial)/(1.0+along*along*0.03);
+      acc2+=uSpotCol*uSpotInt*dens*step;
+    }
+    acc+=acc2*0.012;
+  }
+  return acc;
+}
+`;
+
+/* ---------------- main camera fragment ---------------- */
+const mainFS = `#version 300 es
+${COMMON}
+${SCENE_DECL}
+${ENV_FN}
+${TRACE_FN}
+${BEAM_FN}
+out vec4 frag;
+vec3 aces(vec3 x){ return clamp((x*(2.51*x+0.03))/(x*(2.43*x+0.59)+0.14),0.0,1.0); }
+void main(){
+  vec2 uv=(gl_FragCoord.xy/uRes)*2.0-1.0;
+  vec3 rd=normalize(uCamFwd + uv.x*uTanFov*uAspect*uCamRight + uv.y*uTanFov*uCamUp);
+  vec3 ro=uCamPos;
+  // nearest surface: diamond or floor
+  vec3 roL=toLocal(ro), rdL=toLocalDir(rd);
+  Hit h=convex(roL,rdL);
+  float tDia = (h.hit && h.tN>0.0)? h.tN*uScale : 1e9;
+  float tFloor = (rd.y<-1e-4)? (0.0-ro.y)/rd.y : 1e9;
+  vec3 col;
+  float tSurf=1e9;
+  if(tDia<tFloor && tDia<1e8){
+    col=shadeDiamond(ro,rd,1.0); tSurf=tDia;
+  } else if(tFloor<1e8){
+    vec3 fp=ro+rd*tFloor; col=floorShade(fp,1.0); tSurf=tFloor;
+    float rad=1.0-smoothstep(FLOOR_EXT*0.55,FLOOR_EXT*1.05,length(fp.xz));
+    // subtle polished-floor reflection of the diamond (single green channel, cheap)
+    vec3 rr=reflect(rd,vec3(0,1,0));
+    vec3 refl=traceChannel(toLocal(fp+vec3(0,0.002,0)),toLocalDir(rr),1,0.0);
+    float fr=0.04+0.5*pow(1.0-clamp(dot(-rd,vec3(0,1,0)),0.0,1.0),5.0);
+    col+=vec3(refl.g)*fr*0.6*rad;
+  } else {
+    col=envRadiance(ro,rd,0.0);
+  }
+  col+=beamScatter(ro,rd,tSurf);
+  if(uDebug>0.5){
+    if(uDebug<1.5){ frag=vec4(beamScatter(ro,rd,tSurf),1.0); return; }
+    else if(uDebug<2.5){ frag=vec4(vec3(tFloor<1e8?1.0:0.0),1.0); return; }
+    else if(uDebug<3.5){ frag=vec4(envRadiance(ro,rd,0.0),1.0); return; }
+    else if(uDebug<4.5){ frag=vec4(vec3(tDia<1e8?1.0:0.0),1.0); return; }
+    else { frag=vec4(background(rd),1.0); return; }
+  }
+  col*=uExposure;
+  col=aces(col);
+  col=pow(col,vec3(1.0/2.2));
+  frag=vec4(col,1.0);
+}`;
+const quadVS = `#version 300 es
+void main(){
+  vec2 p=vec2((gl_VertexID<<1)&2, gl_VertexID&2);
+  gl_Position=vec4(p*2.0-1.0,0.0,1.0);
+}`;
+
+/* ---------------- photon (caustic) vertex shader ----------------
+   Forward photon mapping: each vertex = one photon emitted from the spotlight
+   or a laser, traced through the convex solid with Snell / exact Fresnel / TIR /
+   dispersion / Beer. Photons that EXIT and strike the floor are splatted
+   additively into the caustic lightmap. Ground light = traced exits only. */
+const photonVS = `#version 300 es
+${COMMON}
+uniform float uSpotOn; uniform vec3 uSpotCol,uSpotPos,uSpotDir;
+uniform float uSpotInt,uSpotCosO,uSpotCosI,uSpotRad;
+uniform float uLaserOn; uniform vec3 uLaserRGB;
+uniform vec3 uLaserPos[3]; uniform vec3 uLaserDir[3]; uniform float uLaserRad;
+uniform vec3 uLaserCol[3];
+uniform uint uSeed;
+uniform int uNSpot;            // photons assigned to spotlight
+uniform float uSpotPower;      // flux per spotlight photon (incl. splat normalization)
+uniform float uLaserPower;     // flux per laser photon
+uniform float uSplat;         // point size in caustic texels
+out vec3 vCol;
+vec3 basis(vec3 D, out vec3 t1, out vec3 t2){
+  t1=normalize(abs(D.y)<0.9?cross(D,vec3(0,1,0)):cross(D,vec3(1,0,0)));
+  t2=cross(D,t1); return D;
+}
+void main(){
+  uint s=hashu(uint(gl_VertexID)*747796405u + uSeed*2891336453u);
+  vCol=vec3(0.0); gl_PointSize=1.0; gl_Position=vec4(2.0,2.0,2.0,1.0);
+  int id=gl_VertexID;
+  vec3 pos,dir,wcol; float n; int ch; float power;
+  if(id<uNSpot){
+    // spotlight: area disk + cone (finite footprint)
+    vec3 t1,t2; basis(uSpotDir,t1,t2);
+    float a=rnd(s)*6.2831853; float r=uSpotRad*sqrt(rnd(s));
+    pos=uSpotPos+(t1*cos(a)+t2*sin(a))*r;
+    float cosT=mix(uSpotCosO,1.0,rnd(s)); float sinT=sqrt(max(0.0,1.0-cosT*cosT));
+    float ph=rnd(s)*6.2831853;
+    dir=normalize(uSpotDir*cosT+(t1*cos(ph)+t2*sin(ph))*sinT);
+    ch=int(floor(rnd(s)*3.0));
+    wcol=uSpotCol*uSpotInt; power=uSpotPower;
+  } else {
+    int act[3]; int na=0;
+    for(int i=0;i<3;i++) if(uLaserOn>0.5&&uLaserRGB[i]>0.5) act[na++]=i;
+    if(na==0) return;
+    int li=act[(id-uNSpot)%na];
+    vec3 D=uLaserDir[li]; vec3 t1,t2; basis(D,t1,t2);
+    float a=rnd(s)*6.2831853; float r=uLaserRad*sqrt(rnd(s));
+    pos=uLaserPos[li]+(t1*cos(a)+t2*sin(a))*r;
+    dir=normalize(D+(t1*cos(a)+t2*sin(a))*0.004); // collimated, finite footprint
+    ch=li; wcol=uLaserCol[li]; power=uLaserPower;
+  }
+  n = ch==0?IOR.x:(ch==1?IOR.y:IOR.z);
+  float sigma = ch==0?SIGMA.x:(ch==1?SIGMA.y:SIGMA.z);
+  vec3 eCol=vec3(ch==0?1.0:0.0, ch==1?1.0:0.0, ch==2?1.0:0.0);
+  // ---- trace ----
+  vec3 curL=toLocal(pos), curD=toLocalDir(dir);
+  Hit h=convex(curL,curD);
+  float energy=1.0; bool inside=false;
+  if(h.hit && h.tN>0.0){
+    vec3 pL=curL+curD*h.tN; vec3 Nl=uPlanes[h.iN].xyz;
+    vec3 pW=toWorld(pL), Nw=toWorldDir(Nl), dW=toWorldDir(curD);
+    float cosI=clamp(dot(-dW,Nw),0.0,1.0);
+    float F=fresnel(cosI,1.0,n);
+    if(rnd(s)<F){ curD=toLocalDir(reflect(dW,Nw)); curL=pL+curD*0.0015; inside=false; }
+    else{ vec3 t=refract(dW,Nw,1.0/n); if(dot(t,t)<1e-6) return;
+          curD=toLocalDir(t); curL=pL+curD*0.0015; inside=true; }
+  } else { return; } // caustics come only from diamond interaction
+  for(int b=0;b<12;b++){
+    Hit e=convex(curL,curD);
+    if(!e.hit) break;
+    if(inside){
+      if(e.tF<=0.0) break;
+      vec3 exitL=curL+curD*e.tF;
+      energy*=exp(-sigma*e.tF*uScale);
+      vec3 nExL=uPlanes[e.iF].xyz;
+      vec3 exitW=toWorld(exitL), nExW=toWorldDir(nExL), dW=toWorldDir(curD);
+      float cosE=clamp(dot(dW,nExW),0.0,1.0);
+      float Fe=fresnel(cosE,n,1.0);
+      if(Fe>=0.999 || rnd(s)<Fe){ curD=toLocalDir(reflect(dW,nExW)); curL=exitL+curD*0.0015; continue; }
+      vec3 outW=refract(dW,-nExW,n);
+      if(dot(outW,outW)<1e-6){ curD=toLocalDir(reflect(dW,nExW)); curL=exitL+curD*0.0015; continue; }
+      if(outW.y<-1e-4){
+        float t=(0.0-exitW.y)/outW.y;
+        if(t>0.0){ vec3 fp=exitW+outW*t; vec2 cuv=fp.xz/FLOOR_EXT*0.5+0.5;
+          if(cuv.x>0.0&&cuv.x<1.0&&cuv.y>0.0&&cuv.y<1.0){
+            vCol=wcol*eCol*energy*power;
+            gl_Position=vec4(cuv*2.0-1.0,0.0,1.0); gl_PointSize=uSplat; } }
+      }
+      return;
+    } else {
+      if(e.tN<=0.0) break;
+      vec3 pW=toWorld(curL+curD*e.tN); vec3 dW=toWorldDir(curD);
+      if(dW.y<-1e-4){
+        float t=(0.0-pW.y)/dW.y;
+        if(t>0.0){ vec3 fp=pW+dW*t; vec2 cuv=fp.xz/FLOOR_EXT*0.5+0.5;
+          if(cuv.x>0.0&&cuv.x<1.0&&cuv.y>0.0&&cuv.y<1.0){
+            vCol=wcol*eCol*energy*power;
+            gl_Position=vec4(cuv*2.0-1.0,0.0,1.0); gl_PointSize=uSplat; } }
+      }
+      return;
+    }
+  }
+}`;
+
+const photonFS = `#version 300 es
+precision highp float;
+in vec3 vCol; out vec4 frag;
+void main(){
+  vec2 d=gl_PointCoord*2.0-1.0;
+  float r2=dot(d,d);
+  if(r2>1.0) discard;
+  float g=exp(-r2*2.5);
+  frag=vec4(vCol*g,1.0);
+}`;
+
+const fadeFS = `#version 300 es
+precision highp float;
+uniform sampler2D uPrev; uniform float uDecay; uniform vec2 uRes;
+out vec4 frag;
+void main(){ vec2 uv=gl_FragCoord.xy/uRes; frag=vec4(texture(uPrev,uv).rgb*uDecay,1.0); }`;
+
+/* ---------------- programs ---------------- */
+const progMain = program(quadVS, mainFS);
+const progPhoton = program(photonVS, photonFS);
+const progFade = program(quadVS, fadeFS);
+
+/* ---------------- caustic FBOs (ping-pong) ---------------- */
+const CAUSTIC_RES = 512;
+function makeCaustic(){
+  const tex=gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,CAUSTIC_RES,CAUSTIC_RES,0,gl.RGBA,gl.HALF_FLOAT,null);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  const fb=gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE) fail('Caustic FBO incomplete');
+  return {tex,fb};
+}
+const caustic=[makeCaustic(),makeCaustic()];
+let cRead=0;
+const vao=gl.createVertexArray(); gl.bindVertexArray(vao);
+gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+
+/* ---------------- state ---------------- */
+const DEFAULTS = {
+  speed:0.35, ambient:0.06, spotOn:true, spotColor:'#ffffff', spotInt:2.6,
+  laserOn:true, laserR:true, laserG:true, laserB:true,
+  scale:1.0, adaptive:true,
+  yaw:0.6, pitch:0.32, dist:6.4, paused:false
+};
+const S = Object.assign({},DEFAULTS);
+let angle=0, spin=0;
+const TARGET=[0,1.45,0];
+const CENTER=[0,1.78,0], DSCALE=0.9;
+const TILT=0.16;
+const SPOT_POS=[0,6.0,0], SPOT_DIR=[0,-1,0];
+const SPOT_COS_O=Math.cos(27*D2R), SPOT_COS_I=Math.cos(13*D2R), SPOT_RAD=0.34;
+const LASER_COL=[[1,0,0],[0,1,0],[0,0,1]];
+const LASER_POS=[], LASER_DIR=[];
+for(let i=0;i<3;i++){
+  const a=(90+i*120)*D2R, r=3.1;
+  const p=[Math.cos(a)*r,1.55,Math.sin(a)*r];
+  const tgt=[0,1.62,0];
+  const d=[tgt[0]-p[0],tgt[1]-p[1],tgt[2]-p[2]];
+  const l=Math.hypot(...d);
+  LASER_POS.push(p); LASER_DIR.push([d[0]/l,d[1]/l,d[2]/l]);
+}
+const LASER_RAD=0.055;
+const PHOTONS=131072;
+
+/* ---------------- math helpers ---------------- */
+function rotMat(angle,tilt){
+  const ca=Math.cos(angle),sa=Math.sin(angle),ct=Math.cos(tilt),st=Math.sin(tilt);
+  // R = Ry(angle)*Rx(tilt), column-major
+  return [ca,0,-sa,  sa*st,ct,ca*st,  sa*ct,-st,ca*ct];
+}
+function transpose(m){return [m[0],m[3],m[6],m[1],m[4],m[7],m[2],m[5],m[8]];}
+function hexToRGB(h){const n=parseInt(h.slice(1),16);return [((n>>16)&255)/255,((n>>8)&255)/255,(n&255)/255];}
+
+/* ---------------- resize ---------------- */
+let renderScale=1.0, autoScale=1.0;
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  const w=Math.floor(innerWidth*dpr*renderScale*autoScale);
+  const h=Math.floor(innerHeight*dpr*renderScale*autoScale);
+  if(canvas.width!==w||canvas.height!==h){canvas.width=Math.max(2,w);canvas.height=Math.max(2,h);}
+}
+addEventListener('resize',()=>{resize();});
+
+/* ---------------- camera ---------------- */
+let camPos=[0,0,0],camRight=[1,0,0],camUp=[0,1,0],camFwd=[0,0,-1];
+const TAN_FOV=Math.tan(21*D2R);
+function updateCamera(){
+  S.dist=clamp(S.dist,2.6,16); S.pitch=clamp(S.pitch,-0.15,1.45);
+  const cp=Math.cos(S.pitch),sp=Math.sin(S.pitch),cy=Math.cos(S.yaw),sy=Math.sin(S.yaw);
+  camPos=[TARGET[0]+S.dist*cp*sy, TARGET[1]+S.dist*sp, TARGET[2]+S.dist*cp*cy];
+  let f=[TARGET[0]-camPos[0],TARGET[1]-camPos[1],TARGET[2]-camPos[2]];
+  const fl=Math.hypot(...f);f=[f[0]/fl,f[1]/fl,f[2]/fl];
+  let r=[-f[2],0,f[0]];const rl=Math.hypot(...r)||1;r=[r[0]/rl,r[1]/rl,r[2]/rl];
+  const u=[r[1]*f[2]-r[2]*f[1],r[2]*f[0]-r[0]*f[2],r[0]*f[1]-r[1]*f[0]];
+  camFwd=f;camRight=r;camUp=u;
+}
+
+/* ---------------- input: orbit / zoom ---------------- */
+let dragging=false,lastX=0,lastY=0,pinch=0;
+const pointers=new Map();
+canvas.addEventListener('pointerdown',e=>{
+  canvas.setPointerCapture(e.pointerId);
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===1){dragging=true;lastX=e.clientX;lastY=e.clientY;canvas.classList.add('drag');}
+  if(pointers.size===2){const p=[...pointers.values()];pinch=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);}
+});
+canvas.addEventListener('pointermove',e=>{
+  if(!pointers.has(e.pointerId))return;
+  pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pointers.size===2){
+    const p=[...pointers.values()];const d=Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y);
+    if(pinch>0){S.dist=clamp(S.dist*pinch/d,2.6,16);}pinch=d;return;
+  }
+  if(dragging){
+    const dx=e.clientX-lastX,dy=e.clientY-lastY;lastX=e.clientX;lastY=e.clientY;
+    S.yaw-=dx*0.006; S.pitch=clamp(S.pitch+dy*0.006,-0.15,1.45);
+  }
+});
+function endPtr(e){pointers.delete(e.pointerId);if(pointers.size<2)pinch=0;
+  if(pointers.size===0){dragging=false;canvas.classList.remove('drag');}}
+canvas.addEventListener('pointerup',endPtr);canvas.addEventListener('pointercancel',endPtr);
+canvas.addEventListener('wheel',e=>{e.preventDefault();
+  S.dist=clamp(S.dist*Math.exp(e.deltaY*0.0012),2.6,16);},{passive:false});
+function clamp(x,a,b){return x<a?a:(x>b?b:x);}
+
+/* ---------------- HUD wiring ---------------- */
+const $=id=>document.getElementById(id);
+function setRangeFill(el){const p=(el.value-el.min)/(el.max-el.min)*100;el.style.setProperty('--p',p+'%');}
+function bindRange(id,key,fmt,after){
+  const el=$(id);const out=$('v'+id.charAt(0).toUpperCase()+id.slice(1));
+  const upd=()=>{S[key]=parseFloat(el.value);setRangeFill(el);if(out&&fmt)out.textContent=fmt(S[key]);if(after)after();};
+  el.addEventListener('input',upd);upd();return el;
+}
+function bindSwitch(id,key,after){
+  const el=$(id);
+  const set=v=>{S[key]=v;el.classList.toggle('on',v);el.setAttribute('aria-checked',v);if(after)after();};
+  el.addEventListener('click',()=>set(!S[key]));
+  el.addEventListener('keydown',e=>{if(e.key===' '||e.key==='Enter'){e.preventDefault();set(!S[key]);}});
+  set(S[key]);return {el,set};
+}
+const rSpeed=bindRange('speed','speed',v=>v.toFixed(2)+' rev/s');
+const rAmbient=bindRange('ambient','ambient',v=>v.toFixed(2),updateBadge);
+const rSpotInt=bindRange('spotInt','spotInt',v=>v.toFixed(1));
+const rScale=bindRange('scale','scale',v=>v.toFixed(2)+'×',()=>{renderScale=S.scale;resize();});
+const swSpot=bindSwitch('spotOn','spotOn');
+const swLaser=bindSwitch('laserOn','laserOn',updateLaserLabel);
+const swR=bindSwitch('laserR','laserR',updateLaserLabel);
+const swG=bindSwitch('laserG','laserG',updateLaserLabel);
+const swB=bindSwitch('laserB','laserB',updateLaserLabel);
+const swAdapt=bindSwitch('adaptive','adaptive',()=>{$('vQuality').textContent=S.adaptive?'auto':'manual';});
+$('spotColor').addEventListener('input',e=>{S.spotColor=e.target.value;});
+function updateLaserLabel(){
+  const on=S.laserOn;const s=(on&&S.laserR?'R':'')+(on&&S.laserG?'G':'')+(on&&S.laserB?'B':'');
+  $('vLaser').textContent=s||'off';
+}
+function updateBadge(){
+  const dark=S.ambient<=0.0001;
+  $('badge').classList.toggle('dark',dark);
+  $('badge').textContent=dark?'true dark mode':'physically based';
+}
+function setPaused(v){
+  S.paused=v;
+  $('icPause').style.display=v?'none':'block';
+  $('icPlay').style.display=v?'block':'none';
+  $('btnPause').classList.toggle('on',v);
+  $('pauseTxt').textContent=v?'Play':'Pause';
+}
+function togglePause(){setPaused(!S.paused);}
+function reset(){
+  Object.assign(S,DEFAULTS);
+  angle=0;spin=0;autoScale=1.0;
+  rSpeed.value=S.speed;rAmbient.value=S.ambient;rSpotInt.value=S.spotInt;rScale.value=S.scale;
+  [rSpeed,rAmbient,rSpotInt,rScale].forEach(setRangeFill);
+  $('vSpeed').textContent=S.speed.toFixed(2)+' rev/s';
+  $('vAmbient').textContent=S.ambient.toFixed(2);
+  $('vSpot').textContent=S.spotInt.toFixed(1);
+  $('vScale').textContent=S.scale.toFixed(2)+'×';
+  swSpot.set(true);swLaser.set(true);swR.set(true);swG.set(true);swB.set(true);swAdapt.set(true);
+  $('spotColor').value='#ffffff';
+  renderScale=S.scale;setPaused(false);updateBadge();updateLaserLabel();resize();
+  // clear caustics
+  for(const c of caustic){gl.bindFramebuffer(gl.FRAMEBUFFER,c.fb);gl.clearColor(0,0,0,1);gl.clear(gl.COLOR_BUFFER_BIT);}
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+}
+$('btnPause').onclick=togglePause; $('btnPause2').onclick=togglePause;
+$('btnReset').onclick=reset; $('btnReset2').onclick=reset;
+let panelOpen = innerWidth>=520;
+function applyPanel(){$('panel').classList.toggle('hide',!panelOpen);
+  $('btnSettings').classList.toggle('on',panelOpen);$('btnSettings').setAttribute('aria-expanded',panelOpen);}
+function togglePanel(){panelOpen=!panelOpen;applyPanel();}
+$('btnSettings').onclick=togglePanel;
+applyPanel();
+addEventListener('keydown',e=>{
+  if(e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+  if(e.code==='Space'){e.preventDefault();togglePause();}
+  else if(e.key==='r'||e.key==='R'){reset();}
+  else if(e.key==='s'||e.key==='S'){togglePanel();}
+});
+updateBadge();updateLaserLabel();
+
+/* ---------------- uniform upload helpers ---------------- */
+function setScene(p){
+  const u=p.u;
+  gl.uniform4fv(u.uPlanes,DIAMOND.planes);
+  const R=rotMat(angle,TILT);
+  gl.uniformMatrix3fv(u.uRot,false,R);
+  gl.uniformMatrix3fv(u.uRotInv,false,transpose(R));
+  gl.uniform3fv(u.uCenter,CENTER); gl.uniform1f(u.uScale,DSCALE);
+}
+function setLights(p){
+  const u=p.u;
+  if(u.uCamPos){gl.uniform3fv(u.uCamPos,camPos);gl.uniform3fv(u.uCamRight,camRight);
+    gl.uniform3fv(u.uCamUp,camUp);gl.uniform3fv(u.uCamFwd,camFwd);
+    gl.uniform1f(u.uTanFov,TAN_FOV);gl.uniform1f(u.uAspect,canvas.width/canvas.height);}
+  if(u.uRes)gl.uniform2f(u.uRes,canvas.width,canvas.height);
+  if(u.uAmbient){gl.uniform1f(u.uAmbient,S.ambient);gl.uniform3f(u.uAmbientCol,0.62,0.68,0.85);}
+  const sc=hexToRGB(S.spotColor);
+  if(u.uSpotOn){gl.uniform1f(u.uSpotOn,S.spotOn?1:0);gl.uniform3fv(u.uSpotCol,sc);
+    gl.uniform3fv(u.uSpotPos,SPOT_POS);gl.uniform3fv(u.uSpotDir,SPOT_DIR);
+    gl.uniform1f(u.uSpotInt,S.spotInt);gl.uniform1f(u.uSpotCosO,SPOT_COS_O);
+    gl.uniform1f(u.uSpotCosI,SPOT_COS_I);gl.uniform1f(u.uSpotRad,SPOT_RAD);}
+  if(u.uLaserOn){gl.uniform1f(u.uLaserOn,S.laserOn?1:0);
+    gl.uniform3f(u.uLaserRGB,S.laserR?1:0,S.laserG?1:0,S.laserB?1:0);
+    gl.uniform3fv(u.uLaserPos,LASER_POS.flat());gl.uniform3fv(u.uLaserDir,LASER_DIR.flat());
+    gl.uniform1f(u.uLaserRad,LASER_RAD);gl.uniform3fv(u.uLaserCol,LASER_COL.flat());}
+  if(u.uExposure)gl.uniform1f(u.uExposure,1.0);
+}
+
+/* ---------------- render loop ---------------- */
+let last=performance.now(),fpsEMA=60,frameCount=0,adaptTimer=0;
+let frameTimes=[],statsTimer=0;
+const statsEl=$('stats');
+function frame(now){
+  requestAnimationFrame(frame);
+  let dt=(now-last)/1000; last=now;
+  if(dt>0.1)dt=0.1;
+  // spin
+  if(!S.paused){ spin=S.speed*2*Math.PI; angle+=spin*dt; }
+  updateCamera();resize();
+
+  // ---- caustic photon pass ----
+  const write=1-cRead;
+  gl.bindFramebuffer(gl.FRAMEBUFFER,caustic[write].fb);
+  gl.viewport(0,0,CAUSTIC_RES,CAUSTIC_RES);
+  // fade previous
+  gl.disable(gl.BLEND);
+  gl.useProgram(progFade);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,caustic[cRead].tex);
+  gl.uniform1i(progFade.u.uPrev,0);
+  const decay=S.paused?0.96:0.90;
+  gl.uniform1f(progFade.u.uDecay,decay);
+  gl.uniform2f(progFade.u.uRes,CAUSTIC_RES,CAUSTIC_RES);
+  gl.bindVertexArray(vao);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+  // additive photons
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+  gl.useProgram(progPhoton);
+  setScene(progPhoton);setLights(progPhoton);
+  gl.uniform1ui(progPhoton.u.uSeed,(frameCount*2654435761)>>>0);
+  const activeL=(S.laserOn?((S.laserR?1:0)+(S.laserG?1:0)+(S.laserB?1:0)):0);
+  // deterministic source assignment for stable energy normalization
+  let nSpot = S.spotOn ? (activeL>0 ? Math.floor(PHOTONS*0.55) : PHOTONS) : 0;
+  const nLaser = PHOTONS - nSpot;
+  const splatArea = 4.6; // gaussian splat integral in texels (point size 4)
+  const texelWorld = Math.pow(2*6.0/CAUSTIC_RES,2); // world area per caustic texel
+  const splatWorld = splatArea*texelWorld;
+  const spotFlux = S.spotOn ? S.spotInt*6.2 : 0.0;   // radiant flux, matches analytic direct
+  const laserFlux = 0.6; // per active laser
+  const spotPower = nSpot>0 ? spotFlux/nSpot/splatWorld : 0.0;
+  const laserPower = (nLaser>0&&activeL>0) ? laserFlux/(nLaser/activeL)/splatWorld : 0.0;
+  gl.uniform1i(progPhoton.u.uNSpot,nSpot);
+  gl.uniform1f(progPhoton.u.uSpotPower,spotPower);
+  gl.uniform1f(progPhoton.u.uLaserPower,laserPower);
+  gl.uniform1f(progPhoton.u.uSplat,4.0);
+  gl.drawArrays(gl.POINTS,0,PHOTONS);
+  gl.disable(gl.BLEND);
+  cRead=write;
+
+  // ---- main camera pass ----
+  gl.bindFramebuffer(gl.FRAMEBUFFER,null);
+  gl.viewport(0,0,canvas.width,canvas.height);
+  gl.useProgram(progMain);
+  setScene(progMain);setLights(progMain);
+  gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,caustic[cRead].tex);
+  gl.uniform1i(progMain.u.uCaustic,0);
+  gl.uniform1f(progMain.u.uCausticGain,1.0);
+  gl.bindVertexArray(vao);
+  gl.drawArrays(gl.TRIANGLES,0,3);
+
+  // ---- stats / adaptive ----
+  frameCount++;
+  const fps=1/Math.max(dt,1e-4);
+  fpsEMA=fpsEMA*0.9+fps*0.1;
+  frameTimes.push(dt*1000); if(frameTimes.length>240)frameTimes.shift();
+  adaptTimer+=dt;
+  if(S.adaptive && adaptTimer>0.5){
+    adaptTimer=0;
+    const med=median(frameTimes);
+    if(med>26 && autoScale>0.5){autoScale=Math.max(0.5,autoScale-0.1);resize();}
+    else if(med<15 && autoScale<1.0){autoScale=Math.min(1.0,autoScale+0.05);resize();}
+  }
+  statsTimer+=dt;
+  if(statsTimer>0.25){statsTimer=0;
+    const med=median(frameTimes);
+    statsEl.innerHTML=`<b>${fpsEMA.toFixed(0)}</b> fps · <b>${canvas.width}×${canvas.height}</b> · <b>${(PHOTONS/1000).toFixed(0)}k</b> photons · ${med.toFixed(1)}ms`;
+  }
+}
+function median(a){if(!a.length)return 0;const s=[...a].sort((x,y)=>x-y);return s[s.length>>1];}
+resize();updateCamera();
+requestAnimationFrame(frame);
+
+/* debug hook for automated checks */
+window.__app={S,DIAMOND,gl,canvas,caustic,
+  readMain(){const w=canvas.width,h=canvas.height;const px=new Uint8Array(w*h*4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,px);return px;},
+  readCaustic(){const r=CAUSTIC_RES;const px=new Float32Array(r*r*4);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,caustic[cRead].fb);gl.readPixels(0,0,r,r,gl.RGBA,gl.FLOAT,px);
+    gl.bindFramebuffer(gl.FRAMEBUFFER,null);return px;},
+  frameTimes:()=>frameTimes.slice(), reset, setPaused,
+  setDebug(v){gl.useProgram(progMain);gl.uniform1f(progMain.u.uDebug,v);},
+  getAngle:()=>angle,
+  renderer:()=>{const e=gl.getExtension('WEBGL_debug_renderer_info');
+    return e?gl.getParameter(e.UNMASKED_RENDERER_WEBGL):gl.getParameter(gl.RENDERER);},
+  info:{NPLANES,IOR:[2.407,2.417,2.435],PHOTONS,CAUSTIC_RES}};
+</script>
+</body>
+</html>

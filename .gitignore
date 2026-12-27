@@ -1,0 +1,20 @@
+# Private inputs and local review notes. Only share the sanitized exports.
+pi-session*.html
+*.jsonl
+/.private/
+/.forbidden/
+.env
+.env.*
+
+# Installed dependencies, local skills and browser artifacts
+node_modules/
+/.agents/
+.playwright/
+.playwright-cli/
+playwright-report/
+test-results/
+
+# Local machine and Python caches
+.DS_Store
+__pycache__/
+*.py[cod]

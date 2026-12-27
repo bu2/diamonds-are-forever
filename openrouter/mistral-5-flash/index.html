@@ -1,0 +1,1282 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" href="data:,">
+  <title>Brilliant — Realtime Diamond Optics</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #eef5f7;
+      --muted: #8d9aa3;
+      --line: rgba(255,255,255,.10);
+      --glass: rgba(12,17,22,.78);
+      --accent: #bfeef2;
+    }
+    * { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; background: #000; }
+    body {
+      font-family: Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      color: var(--ink);
+      -webkit-font-smoothing: antialiased;
+    }
+    button, input, select { font: inherit; }
+    button, select, input[type="color"], input[type="range"], label { -webkit-tap-highlight-color: transparent; }
+    #scene {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: block;
+      background: #000;
+      cursor: grab;
+      touch-action: none;
+      outline: none;
+    }
+    #scene:active { cursor: grabbing; }
+    #scene:focus-visible { box-shadow: inset 0 0 0 2px rgba(191,238,242,.65); }
+    .hud {
+      position: fixed;
+      z-index: 5;
+      background: var(--glass);
+      border: 1px solid var(--line);
+      box-shadow: 0 12px 40px rgba(0,0,0,.28), inset 0 1px 0 rgba(255,255,255,.035);
+      backdrop-filter: blur(18px) saturate(125%);
+      -webkit-backdrop-filter: blur(18px) saturate(125%);
+    }
+    .topbar {
+      top: max(18px, env(safe-area-inset-top));
+      left: 20px;
+      right: 20px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      pointer-events: none;
+      background: none;
+      border: 0;
+      box-shadow: none;
+      backdrop-filter: none;
+      -webkit-backdrop-filter: none;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 10px 14px 10px 11px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: rgba(10,15,20,.64);
+      box-shadow: 0 8px 30px rgba(0,0,0,.20);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+    }
+    .brandMark {
+      width: 35px;
+      height: 35px;
+      display: grid;
+      place-items: center;
+      border: 1px solid rgba(191,238,242,.28);
+      border-radius: 10px;
+      color: var(--accent);
+      font-size: 25px;
+      line-height: 1;
+      text-shadow: 0 0 16px rgba(191,238,242,.45);
+    }
+    .eyebrow {
+      display: block;
+      color: var(--muted);
+      font-size: 9px;
+      line-height: 1.2;
+      font-weight: 650;
+      letter-spacing: .17em;
+      text-transform: uppercase;
+    }
+    h1, h2, p { margin: 0; }
+    h1 { margin-top: 3px; font-size: 19px; line-height: 1; font-weight: 560; letter-spacing: -.025em; }
+    .actions { display: flex; gap: 8px; pointer-events: auto; }
+    .action {
+      min-height: 40px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 0 13px;
+      color: #dce5e8;
+      background: rgba(12,17,22,.76);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      box-shadow: 0 8px 30px rgba(0,0,0,.20);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      cursor: pointer;
+      transition: background .16s ease, border-color .16s ease, transform .16s ease;
+    }
+    .action:hover { background: rgba(30,39,47,.88); border-color: rgba(255,255,255,.20); }
+    .action:active { transform: translateY(1px); }
+    .action:focus-visible, select:focus-visible, input:focus-visible + .switchTrack,
+    .laserToggle input:focus-visible + span {
+      outline: 2px solid var(--accent);
+      outline-offset: 3px;
+    }
+    .action svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+    .actionLabel { font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+    .panel {
+      top: 92px;
+      left: 20px;
+      width: 292px;
+      max-height: calc(100vh - 154px);
+      overflow: auto;
+      padding: 17px;
+      border-radius: 16px;
+      scrollbar-width: thin;
+      scrollbar-color: #3b474f transparent;
+    }
+    .panelHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 15px; }
+    h2 { margin-top: 4px; font-size: 15px; font-weight: 560; letter-spacing: -.01em; }
+    .liveGem { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 12px rgba(191,238,242,.8); }
+    .paused .liveGem { background: #78858d; box-shadow: none; }
+    .controlSection { padding: 13px 0; border-top: 1px solid var(--line); }
+    .controlSection:first-of-type { padding-top: 0; border-top: 0; }
+    .sectionTitle { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 11px; }
+    .sectionTitle h3 { margin: 0; font-size: 11px; font-weight: 650; letter-spacing: .015em; }
+    .sectionTitle .subtle { color: var(--muted); font-size: 9px; font-weight: 500; }
+    .sliderRow { margin-top: 11px; }
+    .sliderRow:first-child { margin-top: 0; }
+    .labelRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 7px; }
+    .labelRow label, .colorLabel { color: #b8c3c9; font-size: 10px; }
+    output { color: #e5eef1; font: 9px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+    input[type="range"] {
+      width: 100%;
+      height: 14px;
+      margin: 0;
+      padding: 0;
+      appearance: none;
+      -webkit-appearance: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    input[type="range"]::-webkit-slider-runnable-track { height: 3px; border-radius: 4px; background: #35414a; }
+    input[type="range"]::-webkit-slider-thumb {
+      width: 12px; height: 12px; margin-top: -4.5px; appearance: none; -webkit-appearance: none;
+      border: 2px solid #d9f5f6; border-radius: 50%; background: #24333a; box-shadow: 0 0 0 3px rgba(191,238,242,.07);
+    }
+    input[type="range"]::-moz-range-track { height: 3px; border-radius: 4px; background: #35414a; }
+    input[type="range"]::-moz-range-thumb { width: 9px; height: 9px; border: 2px solid #d9f5f6; border-radius: 50%; background: #24333a; }
+    .switch { position: relative; display: inline-block; width: 30px; height: 17px; flex: 0 0 auto; cursor: pointer; }
+    .switch input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .switchTrack { position: absolute; inset: 0; border-radius: 20px; background: #35414a; border: 1px solid rgba(255,255,255,.08); transition: .18s ease; }
+    .switchTrack::after { content: ""; position: absolute; width: 11px; height: 11px; left: 2px; top: 2px; border-radius: 50%; background: #89959c; transition: .18s ease; }
+    .switch input:checked + .switchTrack { background: #bfeef2; border-color: #bfeef2; }
+    .switch input:checked + .switchTrack::after { transform: translateX(13px); background: #15252a; }
+    .colorRow { display: flex; align-items: center; gap: 9px; margin-bottom: 11px; }
+    .colorRow .colorLabel { flex: 1; }
+    input[type="color"] { width: 35px; height: 24px; padding: 2px; border: 1px solid var(--line); border-radius: 7px; background: #1b242b; cursor: pointer; }
+    input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+    input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 4px; }
+    .laserToggles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .laserToggle { position: relative; cursor: pointer; }
+    .laserToggle input { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+    .laserToggle span {
+      display: flex; align-items: center; justify-content: center; gap: 6px; height: 29px;
+      border: 1px solid var(--line); border-radius: 8px; color: #66737b; background: rgba(255,255,255,.018);
+      font: 9px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; transition: .16s ease;
+    }
+    .laserToggle span::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+    .laserToggle input:checked + span { color: #e8eef0; background: rgba(255,255,255,.055); border-color: rgba(255,255,255,.17); }
+    .laserToggle.red input:checked + span { color: #ff6d70; }
+    .laserToggle.green input:checked + span { color: #72e6a2; }
+    .laserToggle.blue input:checked + span { color: #78aFFF; }
+    .selectRow { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+    .selectRow label { color: #b8c3c9; font-size: 10px; }
+    select { padding: 5px 24px 5px 8px; color: #dce5e8; background: #1a232a; border: 1px solid var(--line); border-radius: 7px; font-size: 10px; cursor: pointer; }
+    .physics { margin-top: 12px; padding-top: 11px; border-top: 1px solid var(--line); color: var(--muted); font-size: 9px; line-height: 1.55; }
+    .physics summary { color: #aebcc3; cursor: pointer; font-weight: 600; letter-spacing: .02em; }
+    .physics p { margin-top: 8px; }
+    .bottomBar { position: fixed; z-index: 4; left: 20px; right: 20px; bottom: max(17px, env(safe-area-inset-bottom)); display: flex; align-items: flex-end; justify-content: space-between; pointer-events: none; }
+    .hint { padding: 8px 11px; border-radius: 9px; color: #7f8d95; background: rgba(8,12,16,.52); border: 1px solid rgba(255,255,255,.065); font: 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .06em; backdrop-filter: blur(10px); }
+    .hint b { color: #c3ced3; font-weight: 500; }
+    .status { display: flex; align-items: center; gap: 8px; padding: 8px 11px; border-radius: 9px; background: rgba(8,12,16,.62); border: 1px solid rgba(255,255,255,.065); font: 8px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .08em; backdrop-filter: blur(10px); }
+    #statusDot { width: 5px; height: 5px; border-radius: 50%; background: #a9e7d2; box-shadow: 0 0 8px rgba(169,231,210,.55); }
+    .paused #statusDot { background: #78858d; box-shadow: none; }
+    #fps { color: #7f8d95; padding-left: 8px; border-left: 1px solid var(--line); }
+    #fallback { position: fixed; z-index: 20; inset: 0; display: grid; place-items: center; padding: 30px; background: #080c10; color: #dce5e8; text-align: center; line-height: 1.6; }
+    #fallback div { max-width: 480px; }
+    #fallback strong { display: block; margin-bottom: 8px; font-size: 20px; }
+    #fallback span { color: #93a1a9; font-size: 13px; white-space: pre-wrap; }
+    @media (max-width: 680px) {
+      .topbar { top: max(10px, env(safe-area-inset-top)); left: 10px; right: 10px; }
+      .brand { padding: 8px 10px 8px 8px; gap: 9px; border-radius: 12px; }
+      .brandMark { width: 31px; height: 31px; font-size: 22px; }
+      h1 { font-size: 16px; }
+      .brand .eyebrow { font-size: 7px; }
+      .actions { gap: 6px; }
+      .action { width: 38px; min-height: 38px; padding: 0; border-radius: 11px; }
+      .actionLabel { display: none; }
+      .panel { top: 68px; left: 10px; right: 10px; width: auto; max-height: calc(100vh - 132px); padding: 15px; }
+      .bottomBar { left: 10px; right: 10px; bottom: max(10px, env(safe-area-inset-bottom)); }
+      .hint { font-size: 7px; }
+      .hint .desktopHint { display: none; }
+      .status { font-size: 7px; }
+    }
+    @media (max-width: 390px) {
+      .brand .eyebrow { display: none; }
+      .brandMark { width: 29px; height: 29px; }
+      .hint { display: none; }
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+  </style>
+</head>
+<body>
+  <canvas id="scene" tabindex="0" aria-label="Interactive ray-traced diamond. Drag to orbit, scroll to zoom, arrow keys to orbit, plus and minus to zoom, space to pause."></canvas>
+
+  <header class="topbar hud">
+    <div class="brand">
+      <div class="brandMark" aria-hidden="true">◇</div>
+      <div><span class="eyebrow">Optical study · 01</span><h1>Brilliant</h1></div>
+    </div>
+    <div class="actions">
+      <button class="action" id="settingsBtn" type="button" aria-expanded="true" aria-controls="panel" title="Toggle settings (H)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M6 14v6"/></svg>
+        <span class="actionLabel">Settings</span>
+      </button>
+      <button class="action" id="pauseBtn" type="button" aria-label="Pause rotation" title="Pause / resume (Space)">
+        <svg id="pauseIcon" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+        <svg id="playIcon" viewBox="0 0 24 24" aria-hidden="true" hidden><path d="m8 5 11 7-11 7Z"/></svg>
+        <span class="actionLabel" id="pauseLabel">Pause</span>
+      </button>
+      <button class="action" id="resetBtn" type="button" aria-label="Reset simulation" title="Reset everything (R)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+        <span class="actionLabel">Reset</span>
+      </button>
+    </div>
+  </header>
+
+  <aside class="panel hud" id="panel" aria-label="Simulation settings">
+    <div class="panelHead"><div><span class="eyebrow">Live parameters</span><h2>Light &amp; motion</h2></div><span class="liveGem" aria-hidden="true"></span></div>
+
+    <section class="controlSection">
+      <div class="sliderRow">
+        <div class="labelRow"><label for="ambient">Ambient light</label><output id="ambientOut" for="ambient">28%</output></div>
+        <input id="ambient" type="range" min="0" max="1" step="0.01" value="0.28">
+      </div>
+      <div class="sliderRow">
+        <div class="labelRow"><label for="rotation">Rotation speed</label><output id="rotationOut" for="rotation">0.45 rad/s</output></div>
+        <input id="rotation" type="range" min="-1.5" max="1.5" step="0.05" value="0.45">
+      </div>
+    </section>
+
+    <section class="controlSection">
+      <div class="sectionTitle"><h3>Top spotlight</h3><label class="switch" title="Spotlight on / off"><input id="spotEnabled" type="checkbox" checked aria-label="Top spotlight enabled"><span class="switchTrack"></span></label></div>
+      <div class="colorRow"><label class="colorLabel" for="spotColor">Emitter color</label><output id="spotColorOut" for="spotColor">#FFFFFF</output><input id="spotColor" type="color" value="#ffffff" aria-label="Spotlight color"></div>
+      <div class="sliderRow">
+        <div class="labelRow"><label for="spotIntensity">Intensity</label><output id="spotIntensityOut" for="spotIntensity">2.2×</output></div>
+        <input id="spotIntensity" type="range" min="0" max="4" step="0.1" value="2.2">
+      </div>
+      <div class="sliderRow">
+        <div class="labelRow"><label for="spotAngle">Cone half-angle</label><output id="spotAngleOut" for="spotAngle">16°</output></div>
+        <input id="spotAngle" type="range" min="8" max="45" step="1" value="16">
+      </div>
+    </section>
+
+    <section class="controlSection">
+      <div class="sectionTitle"><h3>RGB lasers <span class="subtle">fixed beams</span></h3><label class="switch" title="All lasers on / off"><input id="lasersEnabled" type="checkbox" checked aria-label="All lasers enabled"><span class="switchTrack"></span></label></div>
+      <div class="laserToggles">
+        <label class="laserToggle red" title="Red laser"><input id="laserR" type="checkbox" checked aria-label="Red laser enabled"><span>650 NM</span></label>
+        <label class="laserToggle green" title="Green laser"><input id="laserG" type="checkbox" checked aria-label="Green laser enabled"><span>550 NM</span></label>
+        <label class="laserToggle blue" title="Blue laser"><input id="laserB" type="checkbox" checked aria-label="Blue laser enabled"><span>450 NM</span></label>
+      </div>
+    </section>
+
+    <section class="controlSection">
+      <div class="selectRow"><label for="quality">Render quality</label><select id="quality"><option value="high">High</option><option value="balanced" selected>Balanced</option><option value="performance">Performance</option></select></div>
+      <details class="physics"><summary>Optical model</summary><p>42-plane convex brilliant · Snell refraction · exact unpolarized dielectric Fresnel · total internal reflection · Cauchy RGB dispersion (650/550/450 nm) · Beer attenuation · finite apertures. Floor irradiance is forward-traced from direct, reflected and refracted ray exits. Ambient zero removes all environment light; direct emitters remain independent.</p></details>
+    </section>
+  </aside>
+
+  <div class="bottomBar">
+    <div class="hint"><b>DRAG</b> ORBIT &nbsp; <b>SCROLL</b> ZOOM <span class="desktopHint">&nbsp; <b>SPACE</b> PAUSE &nbsp; <b>R</b> RESET</span></div>
+    <div class="status"><span id="statusDot"></span><span id="statusText">LIVE</span><span id="fps">-- FPS</span></div>
+  </div>
+
+  <div id="fallback" hidden><div><strong>WebGL2 is required</strong><span id="fallbackMessage">This optical study needs a browser with WebGL2 enabled.</span></div></div>
+
+  <script>
+  (() => {
+    'use strict';
+
+    const canvas = document.getElementById('scene');
+    const fallback = document.getElementById('fallback');
+    const fallbackMessage = document.getElementById('fallbackMessage');
+    const gl = canvas.getContext('webgl2', {
+      alpha: false, antialias: false, depth: false, stencil: false,
+      powerPreference: 'high-performance', preserveDrawingBuffer: false
+    });
+    if (!gl) {
+      fallback.hidden = false;
+      return;
+    }
+
+    const TAU = Math.PI * 2;
+    const EPS = 0.00018;
+    const MAX_EVENTS = 6;
+    const CENTER = [0, 1.38, 0];
+    const SPOT_POS = [0, 4.65, 0];
+    const SPOT_TARGET = [0, 0.95, 0];
+    const LASERS = [
+      { pos: [-3.4, 3.05, 2.25], color: [1, 0, 0], seed: 0.13 },
+      { pos: [3.25, 3.20, 1.45], color: [0, 1, 0], seed: 0.41 },
+      { pos: [0.55, 3.60, -3.45], color: [0, 0, 1], seed: 0.73 }
+    ];
+    const LASER_TARGET = [0, 1.30, 0];
+    const LASER_RADIUS = 0.022;
+    const LASER_POWER = 6.0;
+    const QUALITY = {
+      high: { scale: 0.90, maxDpr: 1.5, spotSamples: 1024, laserSamples: 1536 },
+      balanced: { scale: 0.78, maxDpr: 1.25, spotSamples: 512, laserSamples: 768 },
+      performance: { scale: 0.52, maxDpr: 1.0, spotSamples: 256, laserSamples: 256 }
+    };
+    const DEFAULTS = {
+      ambient: 0.28, rotation: 0.45, paused: false,
+      spotEnabled: true, spotColor: '#ffffff', spotIntensity: 2.2, spotAngle: 16,
+      lasersEnabled: true, laserR: true, laserG: true, laserB: true,
+      quality: 'balanced'
+    };
+    const state = { ...DEFAULTS };
+    const camera = { yaw: 0.62, pitch: 0.30, distance: 6.4, target: [0, 1.02, 0] };
+    const CAMERA_DEFAULT = { ...camera, target: [...camera.target] };
+    let simTime = 0;
+    let lastFrame = performance.now();
+    let fpsStart = lastFrame;
+    let fpsFrames = 0;
+    let causticTarget = null;
+    const frameIntervals = [];
+
+    const v3 = {
+      add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+      sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+      scale: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+      dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+      cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+      length: a => Math.hypot(a[0], a[1], a[2]),
+      normalize: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+    };
+
+    // Convex brilliant: octagonal table, two crown bands, girdle, two pavilion
+    // bands and a small culet. Every band is planar; all facets face outward.
+    function buildBrilliantPlanes() {
+      const ringsSpec = [
+        [0.480, 0.580], [0.680, 0.420], [1.000, 0.080],
+        [1.000, -0.080], [0.580, -0.520], [0.025, -1.080]
+      ];
+      const segments = 8;
+      const rings = ringsSpec.map(([r, y], ri) => Array.from({ length: segments }, (_, j) => {
+        const a = TAU * j / segments + Math.PI / 8;
+        return [r * Math.cos(a), y, r * Math.sin(a)];
+      }));
+      const interior = [0, -0.20, 0];
+      const planes = [];
+      const keys = new Set();
+      function addFace(points) {
+        let n = v3.normalize(v3.cross(v3.sub(points[1], points[0]), v3.sub(points[2], points[0])));
+        let d = v3.dot(n, points[0]);
+        if (v3.dot(n, interior) > d) { n = v3.scale(n, -1); d = -d; }
+        const key = [...n, d].map(x => x.toFixed(6)).join(',');
+        if (keys.has(key)) return;
+        keys.add(key);
+        planes.push([n[0], n[1], n[2], d]);
+      }
+      addFace(rings[0]);
+      for (let band = 0; band < rings.length - 1; band++) {
+        const a = rings[band], b = rings[band + 1];
+        for (let j = 0; j < segments; j++) {
+          const k = (j + 1) % segments;
+          addFace([a[j], a[k], b[k], b[j]]);
+        }
+      }
+      addFace([...rings[rings.length - 1]].reverse());
+      const vertices = rings.flat();
+      for (const p of planes) {
+        for (const vertex of vertices) {
+          if (v3.dot(p, vertex) > p[3] + 0.00002) {
+            throw new Error('Brilliant hull validation failed: a vertex lies outside a facet plane.');
+          }
+        }
+      }
+      return { planes, vertices };
+    }
+
+    let brilliant;
+    try { brilliant = buildBrilliantPlanes(); }
+    catch (error) { fallback.hidden = false; fallbackMessage.textContent = error.message; return; }
+    const PLANES = brilliant.planes;
+    const PLANE_COUNT = PLANES.length;
+    const planeData = new Float32Array(PLANES.flat());
+
+    const COMMON_GLSL = `
+      uniform mat3 uRotation;
+      uniform vec3 uCenter;
+      uniform vec4 uPlanes[PLANE_COUNT];
+      const float EPS = ${EPS.toFixed(8)};
+
+      float iorForChannel(int c) {
+        float lambdaUm = c == 0 ? 0.650 : (c == 1 ? 0.550 : 0.450);
+        return 2.3608 + 0.0170 / (lambdaUm * lambdaUm); // Cauchy fit: about 0.044 blue-red spread
+      }
+      float beerForChannel(int c) {
+        return c == 0 ? 0.030 : (c == 1 ? 0.020 : 0.012);
+      }
+      vec3 channelMask(int c) {
+        return c == 0 ? vec3(1,0,0) : (c == 1 ? vec3(0,1,0) : vec3(0,0,1));
+      }
+      float channelValue(vec3 v, int c) {
+        return c == 0 ? v.x : (c == 1 ? v.y : v.z);
+      }
+      vec3 objectPoint(vec3 p) { return transpose(uRotation) * (p - uCenter); }
+      vec3 objectDirection(vec3 d) { return transpose(uRotation) * d; }
+      vec3 worldPoint(vec3 p) { return uCenter + uRotation * p; }
+      vec3 worldDirection(vec3 d) { return normalize(uRotation * d); }
+
+      // Exact unpolarized dielectric Fresnel and Snell refraction.
+      // N must oppose I. On TIR, R=1 and the returned direction is reflected.
+      vec3 dielectric(vec3 I, vec3 N, float n1, float n2, out float R, out bool tir) {
+        float ci = clamp(-dot(I, N), 0.0, 1.0);
+        float eta = n1 / n2;
+        float k = 1.0 - eta * eta * (1.0 - ci * ci);
+        if (k < 0.0) {
+          R = 1.0; tir = true;
+          return reflect(I, N);
+        }
+        float ct = sqrt(max(k, 0.0));
+        float rsDen = n1 * ci + n2 * ct;
+        float rpDen = n1 * ct + n2 * ci;
+        float rsSafe = abs(rsDen) < 1e-7 ? (rsDen < 0.0 ? -1e-7 : 1e-7) : rsDen;
+        float rpSafe = abs(rpDen) < 1e-7 ? (rpDen < 0.0 ? -1e-7 : 1e-7) : rpDen;
+        float rs = (n1 * ci - n2 * ct) / rsSafe;
+        float rp = (n1 * ct - n2 * ci) / rpSafe;
+        R = clamp(0.5 * (rs * rs + rp * rp), 0.0, 1.0);
+        tir = false;
+        return normalize(eta * I + (eta * ci - ct) * N);
+      }
+
+      bool convexHit(vec3 ro, vec3 rd, out float tEnter, out float tExit, out int enterFace, out int exitFace) {
+        tEnter = -1e20; tExit = 1e20; enterFace = -1; exitFace = -1;
+        for (int i = 0; i < PLANE_COUNT; i++) {
+          vec4 plane = uPlanes[i];
+          float den = dot(plane.xyz, rd);
+          float num = plane.w - dot(plane.xyz, ro);
+          if (abs(den) < 1e-8) {
+            if (num < 0.0) return false;
+          } else {
+            float t = num / den;
+            if (den < 0.0) {
+              if (t > tEnter) { tEnter = t; enterFace = i; }
+            } else if (t < tExit) { tExit = t; exitFace = i; }
+          }
+        }
+        return tEnter > 0.0 && tExit >= tEnter;
+      }
+
+      float convexExit(vec3 ro, vec3 rd, out int face) {
+        float best = 1e20; face = -1;
+        for (int i = 0; i < PLANE_COUNT; i++) {
+          vec4 plane = uPlanes[i];
+          float den = dot(plane.xyz, rd);
+          if (den > 1e-8) {
+            float t = (plane.w - dot(plane.xyz, ro)) / den;
+            if (t > 0.00001 && t < best) { best = t; face = i; }
+          }
+        }
+        return best;
+      }
+
+      float floorHit(vec3 ro, vec3 rd) {
+        if (rd.y >= -1e-7 || ro.y <= 0.0) return 1e20;
+        float t = -ro.y / rd.y;
+        return t > 0.0 ? t : 1e20;
+      }
+    `;
+
+    const FULLSCREEN_VS = `#version 300 es
+      precision highp float;
+      void main() {
+        vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+        gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);
+      }
+    `;
+
+    const CAUSTIC_VS = `#version 300 es
+      precision highp float;
+      precision highp int;
+      #define PLANE_COUNT ${PLANE_COUNT}
+      #define MAX_EVENTS ${MAX_EVENTS}
+      ${COMMON_GLSL}
+      uniform vec3 uCamPos, uCamForward, uCamRight, uCamUp;
+      uniform float uTanFov, uAspect, uViewportHeight;
+      uniform vec3 uLightPos, uLightDir, uLightColor;
+      uniform float uLightRadius, uLightConeTan, uLightIntensity, uSeed;
+      uniform int uLightKind, uSamples, uMonoChannel;
+      out vec3 vColor;
+
+      void basis(vec3 d, out vec3 u, out vec3 v) {
+        vec3 helper = abs(d.y) < 0.95 ? vec3(0,1,0) : vec3(1,0,0);
+        u = normalize(cross(helper, d));
+        v = normalize(cross(d, u));
+      }
+      float radicalInverse(int value) {
+        float result = 0.0;
+        float scale = 0.5;
+        for (int i = 0; i < 16; i++) {
+          result += float(value & 1) * scale;
+          value >>= 1;
+          scale *= 0.5;
+          if (value == 0) break;
+        }
+        return result;
+      }
+
+      void main() {
+        vColor = vec3(0.0);
+        gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+        gl_PointSize = 0.0;
+
+        int channel = uMonoChannel;
+        int eventSample = gl_VertexID;
+        if (uMonoChannel < 0) {
+          channel = gl_VertexID % 3;
+          eventSample = gl_VertexID / 3;
+        }
+        int eventIndex = eventSample % (MAX_EVENTS + 1);
+        int sampleIndex = eventSample / (MAX_EVENTS + 1);
+        if (sampleIndex >= uSamples) return;
+
+        float fi = float(sampleIndex);
+        float fn = float(uSamples);
+        float phi = 6.28318530718 * (radicalInverse(sampleIndex) + uSeed);
+        vec3 forward = normalize(uLightDir);
+        vec3 u, v; basis(forward, u, v);
+        vec3 ro = uLightPos;
+        vec3 rd = forward;
+        float coneCos = 1.0;
+
+        if (uLightKind == 0) {
+          // Equal-power samples over a finite solid-angle cone.
+          coneCos = inversesqrt(1.0 + uLightConeTan * uLightConeTan);
+          float ct = mix(1.0, coneCos, (fi + 0.5) / fn);
+          float st = sqrt(max(0.0, 1.0 - ct * ct));
+          rd = normalize(forward * ct + (u * cos(phi) + v * sin(phi)) * st);
+        } else {
+          // Equal-area samples over the laser's finite circular aperture.
+          float r = uLightRadius * sqrt((fi + 0.5) / fn);
+          ro += (u * cos(phi) + v * sin(phi)) * r;
+        }
+
+        vec3 objRo = objectPoint(ro);
+        vec3 objRd = objectDirection(rd);
+        float tEnter, tExit; int enterFace, exitFace;
+        bool hit = convexHit(objRo, objRd, tEnter, tExit, enterFace, exitFace);
+        vec3 exitPos = vec3(0.0);
+        float energy = 0.0;
+        float outgoingDistance = 0.0;
+
+        if (!hit) {
+          if (eventIndex != 0) return;
+          float tf = floorHit(ro, rd);
+          if (tf > 1e19) return;
+          exitPos = ro + rd * tf;
+          outgoingDistance = tf;
+          energy = 1.0;
+        } else {
+          vec3 entry = objRo + objRd * tEnter;
+          vec3 entryN = uPlanes[enterFace].xyz;
+          float ior = iorForChannel(channel);
+          float R; bool tir;
+          vec3 T = dielectric(objRd, entryN, 1.0, ior, R, tir);
+
+          if (eventIndex == 0) {
+            // Fresnel-reflected portion at the first surface.
+            vec3 outObj = reflect(objRd, entryN);
+            vec3 outWorld = worldDirection(outObj);
+            vec3 posWorld = worldPoint(entry);
+            float tf = floorHit(posWorld + outWorld * EPS, outWorld);
+            if (tf > 1e19) return;
+            exitPos = posWorld + outWorld * (tf + EPS);
+            outgoingDistance = tf;
+            energy = R;
+          } else {
+            // Follow the internal reflected chain. Each event vertex emits the
+            // transmitted branch at one bounce, so no optical branch is merged.
+            float throughput = 1.0 - R;
+            vec3 p = entry + T * EPS;
+            vec3 d = T;
+            for (int bounce = 1; bounce <= MAX_EVENTS; bounce++) {
+              if (bounce > eventIndex) return;
+              int face;
+              float t = convexExit(p, d, face);
+              if (t > 1e19 || face < 0) return;
+              p += d * t;
+              throughput *= exp(-beerForChannel(channel) * t);
+              vec3 outward = uPlanes[face].xyz;
+              vec3 N = dot(d, outward) > 0.0 ? -outward : outward;
+              vec3 transmitted = dielectric(d, N, ior, 1.0, R, tir);
+
+              if (bounce == eventIndex) {
+                if (tir) return;
+                vec3 outWorld = worldDirection(transmitted);
+                vec3 posWorld = worldPoint(p);
+                float tf = floorHit(posWorld + outWorld * EPS, outWorld);
+                if (tf > 1e19) return;
+                exitPos = posWorld + outWorld * (tf + EPS);
+                outgoingDistance = tf;
+                energy = throughput * (1.0 - R);
+                break;
+              }
+              throughput *= R;
+              d = reflect(d, N);
+              p += d * EPS;
+              if (throughput < 0.00001) return;
+            }
+          }
+        }
+
+        vec3 rel = exitPos - uCamPos;
+        float z = dot(rel, uCamForward);
+        if (z <= 0.05 || energy <= 0.0) return;
+        gl_Position = vec4(
+          dot(rel, uCamRight) / (uTanFov * uAspect),
+          dot(rel, uCamUp) / uTanFov,
+          0.0, z
+        );
+
+        float footprint;
+        if (uLightKind == 0) {
+          float angularStep = sqrt(max(0.0, 2.0 * (1.0 - coneCos) / fn));
+          footprint = 0.008 + outgoingDistance * angularStep * 2.1;
+        } else {
+          footprint = max(1.5 * uLightRadius, 2.5 * uLightRadius / sqrt(fn) + outgoingDistance * 0.0012);
+        }
+        gl_PointSize = clamp(footprint * uViewportHeight / (z * uTanFov), 1.0, 72.0);
+        float splatNormalization = 4.0 / max(1.0, gl_PointSize * gl_PointSize);
+        float power = uLightIntensity * energy / fn;
+        vColor = channelMask(channel) * channelValue(uLightColor, channel) * power * splatNormalization * 2800.0;
+      }
+    `;
+
+    const CAUSTIC_FS = `#version 300 es
+      precision highp float;
+      in vec3 vColor;
+      out vec4 outColor;
+      void main() {
+        vec2 p = gl_PointCoord * 2.0 - 1.0;
+        float r = length(p);
+        if (r > 1.0) discard;
+        // Normalized finite optical footprint, not a procedural caustic pattern.
+        float weight = exp(-2.4 * r * r) * (1.0 - smoothstep(0.85, 1.0, r));
+        outColor = vec4(vColor * weight, 1.0);
+      }
+    `;
+
+    const MAIN_FS = `#version 300 es
+      precision highp float;
+      precision highp int;
+      #define PLANE_COUNT ${PLANE_COUNT}
+      #define MAX_BOUNCES ${MAX_EVENTS}
+      ${COMMON_GLSL}
+      uniform vec2 uResolution;
+      uniform vec3 uCamPos, uCamForward, uCamRight, uCamUp;
+      uniform float uTanFov, uAspect, uAmbient, uExposure;
+      uniform vec3 uSpotPos, uSpotDir, uSpotColor;
+      uniform float uSpotIntensity, uSpotAngle, uSpotRadius;
+      uniform vec3 uLaserPos[3], uLaserDir[3], uLaserColor[3];
+      uniform float uLaserRadius[3], uLaserLength[3], uLaserPower[3];
+      uniform sampler2D uCaustics;
+      out vec4 outColor;
+
+      vec2 projectScreen(vec3 p) {
+        vec3 rel = p - uCamPos;
+        float z = dot(rel, uCamForward);
+        if (z <= 0.0) return vec2(-10.0);
+        return vec2(
+          dot(rel, uCamRight) / (z * uTanFov * uAspect),
+          dot(rel, uCamUp) / (z * uTanFov)
+        ) * 0.5 + 0.5;
+      }
+
+      vec3 tracedFloorLight(vec3 p) {
+        vec2 uv = projectScreen(p);
+        if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) return vec3(0.0);
+        return textureLod(uCaustics, uv, 0.0).rgb;
+      }
+
+      vec3 shadeFloor(vec3 p) {
+        float dist = length(p - uCamPos);
+        float fog = exp(-0.060 * dist);
+        vec3 ambientIrradiance = uAmbient * vec3(0.18, 0.22, 0.28);
+        vec3 irradiance = ambientIrradiance + tracedFloorLight(p) * 2.2;
+        return vec3(0.40, 0.42, 0.44) * irradiance * fog;
+      }
+
+      vec3 ambientEnvironment(vec3 rd) {
+        float h = clamp(rd.y * 0.5 + 0.5, 0.0, 1.0);
+        vec3 env = mix(vec3(0.008,0.012,0.020), vec3(0.045,0.055,0.075), h);
+        float key = max(dot(rd, normalize(vec3(-0.45,0.72,0.38))), 0.0);
+        float rim = max(dot(rd, normalize(vec3(0.65,0.15,-0.55))), 0.0);
+        float top = max(dot(rd, normalize(vec3(0.10,0.95,-0.20))), 0.0);
+        float k2 = key * key; float k4 = k2 * k2; float k8 = k4 * k4;
+        float r2 = rim * rim; float r4 = r2 * r2; float r8 = r4 * r4; float r16 = r8 * r8;
+        float t2 = top * top; float t4 = t2 * t2; float t8 = t4 * t4; float t16 = t8 * t8;
+        vec3 softboxes = k8 * vec3(2.4,2.5,2.7) + r16 * rim * vec3(1.8,2.0,2.4) + t16 * t16 * vec3(3.2);
+        return uAmbient * (env + softboxes);
+      }
+
+      vec3 spotSource(vec3 ro, vec3 rd) {
+        if (uSpotIntensity <= 0.0) return vec3(0.0);
+        vec3 toSpot = uSpotPos - ro;
+        float dist = length(toSpot);
+        vec3 L = toSpot / max(dist, 1e-5);
+        float angularRadius = atan(uSpotRadius / max(dist, 1e-4));
+        float disk = smoothstep(cos(angularRadius * 1.30), cos(angularRadius * 0.65), dot(rd, L));
+        float coneCos = dot(normalize(ro - uSpotPos), uSpotDir);
+        float cone = smoothstep(cos(uSpotAngle * 1.08), cos(uSpotAngle * 0.92), coneCos);
+        return uSpotColor * (uSpotIntensity * 16.0 * disk * cone);
+      }
+
+      void closestRaySegment(vec3 ro, vec3 rd, vec3 a, vec3 axis, float len,
+                             out float t, out float s, out float dist) {
+        vec3 w = ro - a;
+        float b = dot(rd, axis);
+        float d = dot(rd, w);
+        float e = dot(axis, w);
+        float den = max(1.0 - b * b, 1e-5);
+        t = (b * e - d) / den;
+        s = clamp(e + b * t, 0.0, len);
+        t = max(0.0, dot(a + axis * s - ro, rd));
+        dist = length(ro + rd * t - (a + axis * s));
+      }
+
+      vec3 laserSources(vec3 ro, vec3 rd) {
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 3; i++) {
+          if (uLaserPower[i] <= 0.0) continue;
+          float t, s, dist;
+          closestRaySegment(ro, rd, uLaserPos[i], uLaserDir[i], uLaserLength[i], t, s, dist);
+          float r = uLaserRadius[i];
+          float source = 1.0 - smoothstep(r * 0.55, r * 1.45, dist);
+          if (t > 0.0) sum += uLaserColor[i] * (uLaserPower[i] * 5.0 * source);
+        }
+        return sum;
+      }
+
+      vec3 sampleWorld(vec3 ro, vec3 rd, bool includeLasers) {
+        float tf = floorHit(ro, rd);
+        if (tf < 1e19) return shadeFloor(ro + rd * tf);
+        vec3 result = ambientEnvironment(rd) + spotSource(ro, rd);
+        if (includeLasers) result += laserSources(ro, rd);
+        return result;
+      }
+
+      vec3 laserGlow(vec3 ro, vec3 rd, float sceneT) {
+        vec3 sum = vec3(0.0);
+        for (int i = 0; i < 3; i++) {
+          if (uLaserPower[i] <= 0.0) continue;
+          float t, s, dist;
+          closestRaySegment(ro, rd, uLaserPos[i], uLaserDir[i], uLaserLength[i], t, s, dist);
+          if (t <= 0.0 || t >= sceneT) continue;
+          float r = uLaserRadius[i];
+          float core = exp(-2.0 * (dist * dist) / max(r * r * 1.4, 1e-8));
+          float halo = exp(-2.0 * (dist * dist) / max(r * r * 10.0, 1e-8));
+          float endFade = smoothstep(0.0, 0.12, s) * (1.0 - smoothstep(uLaserLength[i] - 0.12, uLaserLength[i], s));
+          sum += uLaserColor[i] * (uLaserPower[i] * (0.07 * core + 0.008 * halo) * endFade);
+        }
+        return sum;
+      }
+
+      vec3 traceDiamond(vec3 objRo, vec3 objRd, float tEnter, int enterFace) {
+        vec3 entry = objRo + objRd * tEnter;
+        vec3 entryN = uPlanes[enterFace].xyz;
+        vec3 entryWorld = worldPoint(entry);
+        vec3 reflectedWorld = worldDirection(reflect(objRd, entryN));
+        vec3 entryEnvironment = sampleWorld(entryWorld + reflectedWorld * EPS, reflectedWorld, true);
+        vec3 color = vec3(0.0);
+
+        for (int c = 0; c < 3; c++) {
+          float ior = iorForChannel(c);
+          float R; bool tir;
+          vec3 T = dielectric(objRd, entryN, 1.0, ior, R, tir);
+          vec3 mask = channelMask(c);
+          color += entryEnvironment * (mask * R);
+
+          float throughput = 1.0 - R;
+          vec3 p = entry + T * EPS;
+          vec3 d = T;
+          for (int bounce = 0; bounce < MAX_BOUNCES; bounce++) {
+            int face;
+            float t = convexExit(p, d, face);
+            if (t > 1e19 || face < 0) break;
+            p += d * t;
+            throughput *= exp(-beerForChannel(c) * t);
+            vec3 outward = uPlanes[face].xyz;
+            vec3 N = dot(d, outward) > 0.0 ? -outward : outward;
+            vec3 transmitted = dielectric(d, N, ior, 1.0, R, tir);
+
+            if (!tir) {
+              vec3 outWorld = worldDirection(transmitted);
+              vec3 posWorld = worldPoint(p);
+              vec3 env = sampleWorld(posWorld + outWorld * EPS, outWorld, true);
+              color += mask * (channelValue(env, c) * throughput * (1.0 - R));
+            }
+            throughput *= R;
+            d = reflect(d, N);
+            p += d * EPS;
+            if (throughput < 0.0005) break;
+          }
+        }
+        return color;
+      }
+
+      void main() {
+        vec2 uv = gl_FragCoord.xy / uResolution * 2.0 - 1.0;
+        vec3 ro = uCamPos;
+        vec3 rd = normalize(uCamForward + uCamRight * (uv.x * uAspect * uTanFov) + uCamUp * (uv.y * uTanFov));
+        vec3 objRo = objectPoint(ro);
+        vec3 objRd = objectDirection(rd);
+        float tEnter, tExit; int enterFace, exitFace;
+        bool hit = convexHit(objRo, objRd, tEnter, tExit, enterFace, exitFace);
+        float tf = floorHit(ro, rd);
+        float sceneT = tf;
+        vec3 color;
+        if (hit && tEnter < tf) {
+          color = traceDiamond(objRo, objRd, tEnter, enterFace);
+          sceneT = tEnter;
+        } else {
+          color = sampleWorld(ro, rd, false);
+        }
+        color += laserGlow(ro, rd, sceneT);
+        color = vec3(1.0) - exp(-max(color * uExposure, vec3(0.0)));
+        color = pow(color, vec3(1.0 / 2.2));
+        outColor = vec4(color, 1.0);
+      }
+    `;
+
+    function compileShader(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(shader);
+        gl.deleteShader(shader);
+        throw new Error((type === gl.VERTEX_SHADER ? 'Vertex' : 'Fragment') + ' shader: ' + log);
+      }
+      return shader;
+    }
+    function createProgram(vsSource, fsSource) {
+      const vs = compileShader(gl.VERTEX_SHADER, vsSource);
+      const fs = compileShader(gl.FRAGMENT_SHADER, fsSource);
+      const program = gl.createProgram();
+      gl.attachShader(program, vs); gl.attachShader(program, fs); gl.linkProgram(program);
+      gl.deleteShader(vs); gl.deleteShader(fs);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
+        const log = gl.getProgramInfoLog(program);
+        gl.deleteProgram(program);
+        throw new Error('Program link: ' + log);
+      }
+      return program;
+    }
+
+    let mainProgram, causticProgram, emptyVao, fullscreenVao;
+    try {
+      mainProgram = createProgram(FULLSCREEN_VS, MAIN_FS);
+      causticProgram = createProgram(CAUSTIC_VS, CAUSTIC_FS);
+      emptyVao = gl.createVertexArray();
+      fullscreenVao = gl.createVertexArray();
+    } catch (error) {
+      console.error(error);
+      fallback.hidden = false;
+      fallbackMessage.textContent = error.message;
+      return;
+    }
+
+    const locationCache = new WeakMap();
+    function loc(program, name) {
+      let map = locationCache.get(program);
+      if (!map) { map = new Map(); locationCache.set(program, map); }
+      if (!map.has(name)) map.set(name, gl.getUniformLocation(program, name));
+      return map.get(name);
+    }
+    function setF(p, n, v) { const l = loc(p, n); if (l) gl.uniform1f(l, v); }
+    function setI(p, n, v) { const l = loc(p, n); if (l) gl.uniform1i(l, v); }
+    function set2(p, n, v) { const l = loc(p, n); if (l) gl.uniform2fv(l, v); }
+    function set3(p, n, v) { const l = loc(p, n); if (l) gl.uniform3fv(l, v); }
+    function set3Array(p, n, v) { const l = loc(p, n + '[0]'); if (l) gl.uniform3fv(l, v); }
+    function set1Array(p, n, v) { const l = loc(p, n + '[0]'); if (l) gl.uniform1fv(l, v); }
+    function setMat3(p, n, v) { const l = loc(p, n); if (l) gl.uniformMatrix3fv(l, false, v); }
+    function setPlanes(p) { const l = loc(p, 'uPlanes[0]'); if (l) gl.uniform4fv(l, planeData); }
+
+    function rotationMatrix(angle) {
+      const cy = Math.cos(angle), sy = Math.sin(angle);
+      const tilt = 0.24, cz = Math.cos(tilt), sz = Math.sin(tilt);
+      const m = [
+        [cy * cz, -cy * sz, sy],
+        [sz, cz, 0],
+        [-sy * cz, sy * sz, cy]
+      ];
+      return new Float32Array([
+        m[0][0], m[1][0], m[2][0],
+        m[0][1], m[1][1], m[2][1],
+        m[0][2], m[1][2], m[2][2]
+      ]);
+    }
+
+    function cameraBasis() {
+      const cp = Math.cos(camera.pitch);
+      const aspect = canvas.clientWidth / Math.max(1, canvas.clientHeight);
+      const narrowFit = Math.max(1, 0.58 / aspect);
+      const distance = camera.distance * narrowFit;
+      const eye = [
+        camera.target[0] + distance * Math.sin(camera.yaw) * cp,
+        camera.target[1] + distance * Math.sin(camera.pitch),
+        camera.target[2] + distance * Math.cos(camera.yaw) * cp
+      ];
+      const forward = v3.normalize(v3.sub(camera.target, eye));
+      const right = v3.normalize(v3.cross(forward, [0, 1, 0]));
+      const up = v3.normalize(v3.cross(right, forward));
+      return { eye, forward, right, up, narrowFit, distance };
+    }
+
+    function hexToLinear(hex) {
+      const value = parseInt(hex.slice(1), 16);
+      const srgb = [(value >> 16) & 255, (value >> 8) & 255, value & 255].map(x => x / 255);
+      return srgb.map(x => x <= 0.04045 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4));
+    }
+    function spotDirection() { return v3.normalize(v3.sub(SPOT_TARGET, SPOT_POS)); }
+    function laserDirection(laser) { return v3.normalize(v3.sub(LASER_TARGET, laser.pos)); }
+    function laserLength(laser) { return v3.length(v3.sub(LASER_TARGET, laser.pos)); }
+    function laserPowers() {
+      return [state.laserR, state.laserG, state.laserB].map((on, i) =>
+        state.lasersEnabled && on ? LASER_POWER : 0);
+    }
+
+    function createCausticTarget(width, height) {
+      if (causticTarget) {
+        gl.deleteFramebuffer(causticTarget.fbo);
+        gl.deleteTexture(causticTarget.texture);
+      }
+      const texture = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, texture);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const canFloat = !!gl.getExtension('EXT_color_buffer_float') && !!gl.getExtension('EXT_float_blend');
+      let format = canFloat ? 'RGBA16F' : 'RGBA8';
+      if (canFloat) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      const fbo = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      let status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      if (status !== gl.FRAMEBUFFER_COMPLETE && canFloat) {
+        gl.bindTexture(gl.TEXTURE_2D, texture);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        format = 'RGBA8';
+        status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (status !== gl.FRAMEBUFFER_COMPLETE) throw new Error('Unable to create the caustic framebuffer.');
+      causticTarget = { fbo, texture, width, height, format };
+    }
+
+    function resize() {
+      const q = QUALITY[state.quality];
+      const dpr = Math.min(window.devicePixelRatio || 1, q.maxDpr);
+      const scale = q.scale * dpr;
+      const width = Math.max(1, Math.round(canvas.clientWidth * scale));
+      const height = Math.max(1, Math.round(canvas.clientHeight * scale));
+      if (canvas.width === width && canvas.height === height && causticTarget) return;
+      canvas.width = width; canvas.height = height;
+      try { createCausticTarget(width, height); }
+      catch (error) { console.error(error); fallback.hidden = false; fallbackMessage.textContent = error.message; }
+    }
+
+    function setCommon(program, rotation, cam) {
+      setMat3(program, 'uRotation', rotation);
+      set3(program, 'uCenter', CENTER);
+      setPlanes(program);
+      set3(program, 'uCamPos', cam.eye);
+      set3(program, 'uCamForward', cam.forward);
+      set3(program, 'uCamRight', cam.right);
+      set3(program, 'uCamUp', cam.up);
+      setF(program, 'uTanFov', Math.tan(42 * Math.PI / 360));
+      setF(program, 'uAspect', canvas.width / canvas.height);
+    }
+
+    function activeLights() {
+      const q = QUALITY[state.quality];
+      const lights = [];
+      if (state.spotEnabled && state.spotIntensity > 0) {
+        lights.push({
+          kind: 0, pos: SPOT_POS, dir: spotDirection(), color: hexToLinear(state.spotColor),
+          intensity: state.spotIntensity, radius: 0.16,
+          coneTan: Math.tan(state.spotAngle * Math.PI / 180), seed: 0.07,
+          samples: q.spotSamples, mono: -1
+        });
+      }
+      const powers = laserPowers();
+      LASERS.forEach((laser, i) => {
+        if (powers[i] <= 0) return;
+        lights.push({
+          kind: 1, pos: laser.pos, dir: laserDirection(laser), color: laser.color,
+          intensity: powers[i], radius: LASER_RADIUS, coneTan: 0, seed: laser.seed,
+          samples: q.laserSamples, mono: i
+        });
+      });
+      return lights;
+    }
+
+    function renderCaustics(rotation, cam, lights) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, causticTarget.fbo);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.disable(gl.BLEND);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      if (!lights.length) return;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE);
+      gl.useProgram(causticProgram);
+      gl.bindVertexArray(emptyVao);
+      setCommon(causticProgram, rotation, cam);
+      setF(causticProgram, 'uViewportHeight', canvas.height);
+      for (const light of lights) {
+        setI(causticProgram, 'uLightKind', light.kind);
+        set3(causticProgram, 'uLightPos', light.pos);
+        set3(causticProgram, 'uLightDir', light.dir);
+        set3(causticProgram, 'uLightColor', light.color);
+        setF(causticProgram, 'uLightRadius', light.radius);
+        setF(causticProgram, 'uLightConeTan', light.coneTan);
+        setF(causticProgram, 'uLightIntensity', light.intensity);
+        setF(causticProgram, 'uSeed', light.seed);
+        setI(causticProgram, 'uSamples', light.samples);
+        setI(causticProgram, 'uMonoChannel', light.mono);
+        const channels = light.mono < 0 ? 3 : 1;
+        gl.drawArrays(gl.POINTS, 0, light.samples * channels * (MAX_EVENTS + 1));
+      }
+      gl.disable(gl.BLEND);
+    }
+
+    function renderMain(rotation, cam) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.viewport(0, 0, canvas.width, canvas.height);
+      gl.disable(gl.BLEND);
+      gl.useProgram(mainProgram);
+      gl.bindVertexArray(fullscreenVao);
+      setCommon(mainProgram, rotation, cam);
+      set2(mainProgram, 'uResolution', [canvas.width, canvas.height]);
+      setF(mainProgram, 'uAmbient', state.ambient);
+      setF(mainProgram, 'uExposure', 1.25);
+      set3(mainProgram, 'uSpotPos', SPOT_POS);
+      set3(mainProgram, 'uSpotDir', spotDirection());
+      set3(mainProgram, 'uSpotColor', hexToLinear(state.spotColor));
+      setF(mainProgram, 'uSpotIntensity', state.spotEnabled ? state.spotIntensity : 0);
+      setF(mainProgram, 'uSpotAngle', state.spotAngle * Math.PI / 180);
+      setF(mainProgram, 'uSpotRadius', 0.24);
+      set3Array(mainProgram, 'uLaserPos', LASERS.flatMap(x => x.pos));
+      set3Array(mainProgram, 'uLaserDir', LASERS.flatMap(x => laserDirection(x)));
+      set3Array(mainProgram, 'uLaserColor', LASERS.flatMap(x => x.color));
+      set1Array(mainProgram, 'uLaserRadius', LASERS.map(() => LASER_RADIUS));
+      set1Array(mainProgram, 'uLaserLength', LASERS.map(x => laserLength(x)));
+      set1Array(mainProgram, 'uLaserPower', laserPowers());
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, causticTarget.texture);
+      setI(mainProgram, 'uCaustics', 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+    }
+
+    function frame(now) {
+      const rawDt = Math.max(0, (now - lastFrame) / 1000);
+      const dt = Math.min(rawDt, 0.25);
+      lastFrame = now;
+      if (!state.paused) simTime += dt * state.rotation;
+      if (!causticTarget || fallback.hidden === false) return;
+      resize();
+      const rotation = rotationMatrix(simTime);
+      const cam = cameraBasis();
+      const lights = activeLights();
+      renderCaustics(rotation, cam, lights);
+      renderMain(rotation, cam);
+
+      if (rawDt > 0 && rawDt < 1) {
+        frameIntervals.push(rawDt * 1000);
+        if (frameIntervals.length > 180) frameIntervals.shift();
+      }
+      fpsFrames++;
+      if (now - fpsStart > 600) {
+        const fps = Math.round(fpsFrames * 1000 / (now - fpsStart));
+        document.getElementById('fps').textContent = fps + ' FPS';
+        fpsFrames = 0; fpsStart = now;
+      }
+      requestAnimationFrame(frame);
+    }
+
+    const el = id => document.getElementById(id);
+    const bindings = [
+      ['ambient', 'ambient', 'float'], ['rotation', 'rotation', 'float'],
+      ['spotIntensity', 'spotIntensity', 'float'], ['spotAngle', 'spotAngle', 'float']
+    ];
+    for (const [id, key, type] of bindings) {
+      el(id).addEventListener('input', event => {
+        state[key] = type === 'float' ? parseFloat(event.target.value) : event.target.value;
+        syncLabels();
+      });
+    }
+    for (const key of ['spotEnabled', 'lasersEnabled', 'laserR', 'laserG', 'laserB']) {
+      el(key).addEventListener('change', event => { state[key] = event.target.checked; });
+    }
+    el('spotColor').addEventListener('input', event => { state.spotColor = event.target.value; syncLabels(); });
+    el('quality').addEventListener('change', event => { state.quality = event.target.value; resize(); });
+
+    function syncLabels() {
+      el('ambientOut').textContent = Math.round(state.ambient * 100) + '%';
+      el('rotationOut').textContent = state.rotation.toFixed(2) + ' rad/s';
+      el('spotIntensityOut').textContent = state.spotIntensity.toFixed(1) + '×';
+      el('spotAngleOut').textContent = Math.round(state.spotAngle) + '°';
+      el('spotColorOut').textContent = state.spotColor.toUpperCase();
+    }
+    function syncPause() {
+      document.body.classList.toggle('paused', state.paused);
+      el('pauseLabel').textContent = state.paused ? 'Resume' : 'Pause';
+      el('pauseBtn').setAttribute('aria-label', state.paused ? 'Resume rotation' : 'Pause rotation');
+      el('pauseIcon').toggleAttribute('hidden', state.paused);
+      el('playIcon').toggleAttribute('hidden', !state.paused);
+      el('statusText').textContent = state.paused ? 'PAUSED' : 'LIVE';
+    }
+    function syncUI() {
+      for (const [id, key] of bindings) el(id).value = state[key];
+      for (const key of ['spotEnabled', 'lasersEnabled', 'laserR', 'laserG', 'laserB']) el(key).checked = state[key];
+      el('spotColor').value = state.spotColor;
+      el('quality').value = state.quality;
+      syncLabels(); syncPause();
+    }
+    function togglePause() { state.paused = !state.paused; syncPause(); }
+    function toggleSettings() {
+      const panel = el('panel');
+      panel.hidden = !panel.hidden;
+      el('settingsBtn').setAttribute('aria-expanded', String(!panel.hidden));
+    }
+    function reset() {
+      Object.assign(state, DEFAULTS);
+      camera.yaw = CAMERA_DEFAULT.yaw; camera.pitch = CAMERA_DEFAULT.pitch;
+      camera.distance = CAMERA_DEFAULT.distance; camera.target = [...CAMERA_DEFAULT.target];
+      simTime = 0; lastFrame = performance.now(); fpsStart = lastFrame; fpsFrames = 0;
+      syncUI(); resize();
+    }
+    el('pauseBtn').addEventListener('click', togglePause);
+    el('resetBtn').addEventListener('click', reset);
+    el('settingsBtn').addEventListener('click', toggleSettings);
+
+    const pointers = new Map();
+    let previousPinch = 0;
+    function pinchDistance() {
+      const p = [...pointers.values()];
+      return p.length >= 2 ? Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) : 0;
+    }
+    canvas.addEventListener('pointerdown', event => {
+      canvas.focus({ preventScroll: true });
+      canvas.setPointerCapture(event.pointerId);
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      previousPinch = pinchDistance();
+    });
+    canvas.addEventListener('pointermove', event => {
+      if (!pointers.has(event.pointerId)) return;
+      const previous = pointers.get(event.pointerId);
+      const dx = event.clientX - previous.x, dy = event.clientY - previous.y;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      if (pointers.size === 1) {
+        camera.yaw -= dx * 0.005;
+        camera.pitch = Math.max(-0.04, Math.min(1.25, camera.pitch + dy * 0.004));
+      } else if (pointers.size === 2) {
+        const pinch = pinchDistance();
+        if (previousPinch > 0 && pinch > 0) camera.distance = Math.max(3.1, Math.min(12, camera.distance * previousPinch / pinch));
+        previousPinch = pinch;
+        camera.yaw -= dx * 0.002;
+      }
+    });
+    function releasePointer(event) { pointers.delete(event.pointerId); previousPinch = pinchDistance(); }
+    canvas.addEventListener('pointerup', releasePointer);
+    canvas.addEventListener('pointercancel', releasePointer);
+    canvas.addEventListener('wheel', event => {
+      event.preventDefault();
+      camera.distance = Math.max(3.1, Math.min(12, camera.distance * Math.exp(event.deltaY * 0.001)));
+    }, { passive: false });
+
+    window.addEventListener('keydown', event => {
+      if (event.target instanceof HTMLElement && event.target.matches('input, select, button, textarea, summary')) return;
+      const key = event.key.toLowerCase();
+      if (event.code === 'Space') { event.preventDefault(); togglePause(); }
+      else if (key === 'r') reset();
+      else if (key === 'h') toggleSettings();
+      else if (event.key === 'ArrowLeft') { event.preventDefault(); camera.yaw += 0.08; }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); camera.yaw -= 0.08; }
+      else if (event.key === 'ArrowUp') { event.preventDefault(); camera.pitch = Math.min(1.25, camera.pitch + 0.06); }
+      else if (event.key === 'ArrowDown') { event.preventDefault(); camera.pitch = Math.max(-0.04, camera.pitch - 0.06); }
+      else if (key === '+' || key === '=') camera.distance = Math.max(3.1, camera.distance - 0.35);
+      else if (key === '-' || key === '_') camera.distance = Math.min(12, camera.distance + 0.35);
+    });
+    window.addEventListener('resize', resize);
+    document.addEventListener('visibilitychange', () => { lastFrame = performance.now(); fpsStart = lastFrame; });
+
+    // Independent limiting-case checks for the spectral material model.
+    const greenIOR = 2.3608 + 0.0170 / (0.550 * 0.550);
+    const normalFresnel = Math.pow((greenIOR - 1) / (greenIOR + 1), 2);
+    const criticalAngle = Math.asin(1 / greenIOR) * 180 / Math.PI;
+    console.assert(Math.abs(normalFresnel - 0.172) < 0.001, 'Normal-incidence Fresnel limit failed');
+    console.assert(criticalAngle > 24 && criticalAngle < 25, 'Diamond critical-angle limit failed');
+    console.assert(PLANE_COUNT === 42, 'Unexpected brilliant facet count');
+
+    window.__DIAMOND_LAB__ = {
+      get state() { return { ...state, simTime, camera: { ...camera } }; },
+      get diagnostics() {
+        const sorted = [...frameIntervals].sort((a, b) => a - b);
+        const percentile = p => sorted.length ? sorted[Math.min(sorted.length - 1, Math.floor((sorted.length - 1) * p))] : null;
+        return {
+          webgl2: true, facetPlanes: PLANE_COUNT, hullVertices: brilliant.vertices.length,
+          causticFormat: causticTarget ? causticTarget.format : 'uninitialized',
+          renderSize: [canvas.width, canvas.height], greenIOR, normalFresnel, criticalAngle,
+          maxInternalEvents: MAX_EVENTS,
+          frameMs: { median: percentile(0.5), p95: percentile(0.95), samples: sorted.length },
+          renderer: gl.getParameter(gl.RENDERER),
+          pointSizeRange: Array.from(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE))
+        };
+      },
+      inspectCaustics() {
+        if (!causticTarget) return null;
+        const { width, height, format, fbo } = causticTarget;
+        const float = format === 'RGBA16F';
+        const data = float ? new Float32Array(width * height * 4) : new Uint8Array(width * height * 4);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+        gl.readPixels(0, 0, width, height, gl.RGBA, float ? gl.FLOAT : gl.UNSIGNED_BYTE, data);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        let max = 0, sum = 0, nonzero = 0;
+        const rgbSums = [0, 0, 0];
+        for (let i = 0; i < data.length; i += 4) {
+          const value = data[i] + data[i + 1] + data[i + 2];
+          if (value > 0) nonzero++;
+          max = Math.max(max, value); sum += value;
+          rgbSums[0] += data[i]; rgbSums[1] += data[i + 1]; rgbSums[2] += data[i + 2];
+        }
+        return { max, sum, nonzero, rgbSums, pixels: width * height, error: gl.getError() };
+      }
+    };
+
+    if (window.innerWidth < 520) {
+      el('panel').hidden = true;
+      el('settingsBtn').setAttribute('aria-expanded', 'false');
+    }
+    syncUI();
+    resize();
+    requestAnimationFrame(frame);
+  })();
+  </script>
+</body>
+</html>

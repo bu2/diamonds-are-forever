@@ -1,0 +1,72 @@
+# Diamonds
+
+Twenty AI coding models took on the [same WebGL2 prompt](diamond-prompt.txt). Each had to build a single HTML file showing a rotating, brilliant-cut diamond above a floor, lit by a white spotlight and three colored lasers.
+
+**Watch the floor as the diamond turns.** The brief asks for light patterns calculated from rays leaving the facets. A convincing gemstone can still cast a fixed pattern or put the light in the wrong place.
+
+<img src="docs/diamond-preview.png" width="540" alt="Four recorded renders, from Qwen3.8 27B’s fixed laser spots to Astra 6.3’s multicolored pattern of traced light on the floor.">
+
+## Try a submission
+
+Download the raw HTML from the **App** column or open the file from a local checkout. Use a browser with WebGL2 enabled. Each app runs on its own without a build or a server.
+
+1. Pause the rotation and orbit the camera. Check whether the light spots stay in the same places on the floor.
+2. Resume rotation and watch how the pattern changes as each facet turns into the light.
+3. Set ambient light to zero and turn off the spotlight and lasers. The scene should go black. Turn one light back on and see what it illuminates.
+
+## Results
+
+The table follows the overall scores in the individual evaluations, from lowest to highest. Where a review gives separate scores for the app and the agent’s work, the table uses the app score. The reviews vary in how they weigh optical accuracy, presentation, speed and testing. Each row represents one selected run of this task.
+
+| Model | Provider | Score / 10 | App | Evaluation | Pi session |
+|---|---|---:|---|---|---|
+| Qwen3.8 27B | Local | 3 | [HTML](local/qwen3.8-27b/index.html) | [Review](local/qwen3.8-27b/eval.md) | [Session](public-sessions/local/qwen3.8-27b.html) |
+| Muse Glimmer 1.5 30B | Local | 5 | [HTML](local/muse-glimmer-1.5-30b/index.html) | [Review](local/muse-glimmer-1.5-30b/eval.md) | [Session](public-sessions/local/muse-glimmer-1.5-30b.html) |
+| Qwen3.8 Flash Next | Local | 5 | [HTML](local/qwen3.8-flash-next/diamond.html) | [Review](local/qwen3.8-flash-next/eval.md) | [Session](public-sessions/local/qwen3.8-flash-next.html) |
+| Qwen4 35B | Local | 5.5 | [HTML](local/qwen4-35b/index.html) | [Review](local/qwen4-35b/eval.md) | [Session](public-sessions/local/qwen4-35b.html) |
+| Kimi K3.1 Pro | OpenRouter | 6 | [HTML](openrouter/kimi-k3.1-pro/index.html) | [Review](openrouter/kimi-k3.1-pro/eval.md) | [Session](public-sessions/openrouter/kimi-k3.1-pro.html) |
+| Luna 6 | OpenAI | 6.5 | [HTML](openai/luna-6/index.html) | [Review](openai/luna-6/eval.md) | [Session](public-sessions/openai/luna-6.html) |
+| Mistral 5 Nano | OpenRouter | 6.5 | [HTML](openrouter/mistral-5-nano/index.html) | [Review](openrouter/mistral-5-nano/eval.md) | [Session](public-sessions/openrouter/mistral-5-nano.html) |
+| Mistral Large 4 | OpenRouter | 6.5 | [HTML](openrouter/mistral-large-4/index.html) | [Review](openrouter/mistral-large-4/eval.md) | [Session](public-sessions/openrouter/mistral-large-4.html) |
+| Qwen4 Max | OpenRouter | 6.5 | [HTML](openrouter/qwen4-max/index.html) | [Review](openrouter/qwen4-max/eval.md) | [Session](public-sessions/openrouter/qwen4-max.html) |
+| DeepSeek V4.1 Flash 1017 | OpenRouter | 7 | [HTML](openrouter/deepseek-v4.1-flash-1017/index.html) | [Review](openrouter/deepseek-v4.1-flash-1017/eval.md) | [Session](public-sessions/openrouter/deepseek-v4.1-flash-1017.html) |
+| GLM 5.4 | OpenRouter | 7 | [HTML](openrouter/glm-5.4/diamond.html) | [Review](openrouter/glm-5.4/eval.md) | [Session](public-sessions/openrouter/glm-5.4.html) |
+| MiMo v2.6 Pro | OpenRouter | 7.5 | [HTML](openrouter/mimo-v2.6-pro/index.html) | [Review](openrouter/mimo-v2.6-pro/eval.md) | [Session](public-sessions/openrouter/mimo-v2.6-pro.html) |
+| Mistral 5 Flash | OpenRouter | 7.5 | [HTML](openrouter/mistral-5-flash/index.html) | [Review](openrouter/mistral-5-flash/eval.md) | [Session](public-sessions/openrouter/mistral-5-flash.html) |
+| Claude Opus 5.5 | OpenRouter | 8 | [HTML](openrouter/claude-opus-5.5/index.html) | [Review](openrouter/claude-opus-5.5/eval.md) | [Session](public-sessions/openrouter/claude-opus-5.5.html) |
+| Gemini 4 Neon | OpenRouter | 8 | [HTML](openrouter/gemini-4-neon/index.html) | [Review](openrouter/gemini-4-neon/eval.md) | [Session](public-sessions/openrouter/gemini-4-neon.html) |
+| Terra 6.1 | OpenAI | 8 | [HTML](openai/terra-6.1/index.html) | [Review](openai/terra-6.1/eval.md) | [Session](public-sessions/openai/terra-6.1.html) |
+| Claude Fable 5.2 | OpenRouter | 8.5 | [HTML](openrouter/claude-fable-5.2/index.html) | [Review](openrouter/claude-fable-5.2/eval.md) | [Session](public-sessions/openrouter/claude-fable-5.2.html) |
+| Sol 6.2 | OpenAI | 8.5 | [HTML](openai/sol-6.2/index.html) | [Review](openai/sol-6.2/eval.md) | [Session](public-sessions/openai/sol-6.2.html) |
+| Astra 6.2 | OpenAI | 9 | [HTML](openai/astra-6.2/index.html) | [Review](openai/astra-6.2/eval.md) | [Session](public-sessions/openai/astra-6.2.html) |
+| Astra 6.3 | OpenAI | 9 | [HTML](openai/astra-6.3/index.html) | [Review](openai/astra-6.3/eval.md) | [Session](public-sessions/openai/astra-6.3.html) |
+
+The [reuse review](session-reuse-review.md) explains why three models were rerun, which attempts appear here and what the session records can establish. The preview uses cropped screenshots from four sessions. Camera angles, lighting and settings vary between runs.
+
+## Explore the sessions
+
+The [session index](public-sessions/README.md) lists the 20 self-contained viewers and describes the privacy edits. Download a viewer and open it locally to explore the conversation, tool calls and screenshots. Treat the recorded commands as historical evidence. Some commands can change or delete files.
+
+The submitted apps are preserved byte for byte. The evaluations originally referred to private uploads. Links now lead to the corresponding app and sanitized session. Specific hardware names have been generalized.
+
+## Run another experiment
+
+The apps and viewers need no setup. For a new OpenRouter run, install Node.js 20 or newer, npm, Zsh and the Pi coding agent with OpenRouter configured. From the repository root, run `npm ci`, then `./run.zsh owner/model` with your chosen model ID. This uses your provider account and may incur charges.
+
+The launcher supplies the prompt, [project instructions](AGENTS.md), [simulation checks](skills/simulation-checks/SKILL.md) and the Playwright guidance from the pinned CLI package. It creates a temporary folder outside the collection. This reduces accidental contact with earlier solutions. The agent still has the permissions of the process that runs it.
+
+Two submissions include extra checks. GLM’s geometry test uses Node.js alone. MiMo’s browser test also needs the npm dependencies and Chromium installed through Playwright.
+
+```sh
+node openrouter/glm-5.4/test-geom.mjs
+npx playwright install chromium
+node openrouter/mimo-v2.6-pro/final-check.mjs
+```
+
+MiMo’s test uses relative paths and writes screenshots under its own ignored `test-results/` directory. Its frame-rate check depends on the GPU and display.
+
+## Maintaining the public copies
+
+Keep original Pi exports private. The [sanitizer](sanitize-sessions.py) expects Python 3.9+ and one matching `pi-session-*.html` in each provider/model directory. The private originals are excluded from Git, so a public checkout can view the sessions but cannot regenerate them on its own.
+
+With the complete private inputs present, `python3 sanitize-sessions.py --check` compares the generated copies with the published files. Omit `--check` to rebuild. Review new screenshots and free text before sharing them. The sanitizer preserves image pixels.

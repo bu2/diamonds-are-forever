@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#080910">
+<title>Prism — Diamond Optics</title>
+<style>
+:root{color-scheme:dark;--accent:#b4a3ff;--muted:#a2a3b4;--line:rgba(207,205,255,.115);--pad:clamp(20px,2.4vw,40px);font:14px/1.35 -apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;color:#f5f4fd}
+*{box-sizing:border-box}
+body{margin:0;overflow:hidden;background:#050609;user-select:none;-webkit-user-select:none}
+[hidden]{display:none!important}
+#scene{position:fixed;inset:0;width:100%;height:100%;cursor:grab;outline:0;touch-action:none}
+#scene:active{cursor:grabbing}
+#scene:focus-visible{outline:2px solid #ac9aff;outline-offset:-3px}
+svg{display:block;flex:none;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;width:20px;height:20px}
+#symbols{position:absolute;width:0;height:0}
+header,footer,.brand,.tools,button,.row,.spectrum,.hint,.stone,.hints,.swatch,.name{display:flex;align-items:center}
+header,footer{position:fixed;left:var(--pad);right:var(--pad);justify-content:space-between;pointer-events:none}
+header{top:max(env(safe-area-inset-top),var(--pad));z-index:2}
+.brand{gap:12px;letter-spacing:-.9px;font-weight:600;font-size:25px;line-height:1;text-shadow:0 1px 14px #0008}
+.logo{width:37px;height:38px;stroke:none}
+.brand span{margin-left:5px;border-left:1px solid #ffffff32;padding:2px 0 2px 17px;font-size:14px;color:#c2c2d0;font-weight:450;letter-spacing:.1px}
+.tools{gap:9px;pointer-events:auto}
+button,.panel{background:linear-gradient(115deg,#1c1d29e8,#12131ee8);border:1px solid var(--line);box-shadow:0 6px 25px #0002,inset 0 1px #ffffff04;backdrop-filter:blur(20px);-webkit-backdrop-filter:blur(20px)}
+button{font:inherit;font-weight:500;justify-content:center;cursor:pointer;color:#e3e3ed;padding:0;width:42px;height:42px;border-radius:12px;gap:9px;pointer-events:auto;transition:background .15s,border-color .15s,transform .15s}
+button:hover{background:#282936;border-color:#ffffff42}
+button:active{transform:scale(.94)}
+button:focus-visible,.swatch:focus-within,input:focus-visible{outline:2px solid #cabfff;outline-offset:4px}
+#settings{width:auto;padding:0 16px}
+#settings[aria-expanded=true]{background:linear-gradient(120deg,#383055e6,#26213ee6);border-color:#b9a2ff55;color:#d5caff}
+#settings[aria-expanded=true]:hover{border-color:var(--accent)}
+#pause[aria-pressed=false] .play,#pause[aria-pressed=true] .pause{display:none}
+.panel{position:fixed;z-index:1;right:var(--pad);top:calc(max(env(safe-area-inset-top),var(--pad)) + 56px);width:286px;padding:0 21px;border-radius:19px;box-shadow:inset 0 1px #ffffff06,0 14px 50px #0003;max-height:calc(100dvh - 2 * var(--pad) - 65px);overflow-y:auto;scrollbar-width:thin;transition:opacity .2s,transform .2s,visibility .2s;transform-origin:top right}
+.panel[inert]{opacity:0;pointer-events:none;visibility:hidden;transform:translateY(-7px) scale(.98)}
+section{padding:21px 0}
+section+section{border-top:1px solid var(--line)}
+.row{justify-content:space-between;gap:6px;min-height:21px;font-weight:500}
+.name{gap:10px}
+.name svg{color:var(--accent);width:19px;height:19px}
+output,.spectrum,.swatch{font-family:ui-monospace,"SFMono-Regular",Consolas,"Liberation Mono",monospace;font-size:13px;font-variant-numeric:tabular-nums;letter-spacing:-.25px}
+output{color:#c7baff}
+input{margin:0;cursor:pointer;accent-color:var(--accent)}
+input[type=range]{appearance:none;-webkit-appearance:none;display:block;width:100%;height:18px;border-radius:6px;background:transparent;margin:11px 0 -4px;--track:linear-gradient(to right,#9982ee,var(--accent) var(--pct),#3b3b4a var(--pct))}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:4px;background:var(--track)}
+input[type=range]::-moz-range-track{height:4px;border-radius:4px;background:var(--track)}
+input[type=range]::-webkit-slider-thumb{appearance:none;-webkit-appearance:none;width:14px;height:14px;border:1.5px solid #ded5ff;border-radius:50%;background:#c1aeff;box-shadow:0 0 0 4px #ac92ff0a,0 1px 7px #14112777;margin-top:-5px}
+input[type=range]::-moz-range-thumb{width:12px;height:12px;border:1.5px solid #ded5ff;border-radius:50%;background:#c1aeff}
+input[type=range]:hover::-webkit-slider-thumb{box-shadow:0 0 0 5px #ad95ff22}
+input[type=range]+.row{margin-top:21px}
+input[role=switch]{appearance:none;-webkit-appearance:none;position:relative;width:35px;height:20px;background:#414252;border-radius:14px;transition:background .18s}
+input[role=switch]::after{content:"";position:absolute;left:3px;top:3px;width:14px;height:14px;border-radius:50%;background:white;box-shadow:0 1px 3px #0003;transition:transform .18s}
+input[role=switch]:checked{background:#a58bf8}
+input[role=switch]:checked::after{transform:translateX(15px)}
+.sub{font-size:13px;color:#c3c4d2;font-weight:400;margin-top:15px}
+.swatch{position:relative;cursor:pointer;gap:8px;padding:6px 9px;border:1px solid #ffffff20;background:#ffffff06;border-radius:8px;color:#e6e5f1;font-size:12px}
+.swatch:hover{border-color:#ffffff45}
+.swatch i{display:block;width:16px;height:16px;border:1px solid #ffffff30;border-radius:4px;background:#fff}
+.swatch svg{width:13px;height:13px;color:var(--muted)}
+#color{opacity:0;position:absolute;inset:0;width:100%;height:100%}
+#spotOptions,.spectrum{transition:opacity .2s}
+#spotOptions[inert],.spectrum.off{opacity:.36}
+.spectrum{margin-top:16px;color:#c3c3d0;justify-content:space-between;font-size:12px}
+.spectrum span{display:flex;align-items:center;gap:7px}
+.spectrum i{display:block;width:7px;height:7px;border-radius:50%;background:var(--c);box-shadow:0 0 9px color-mix(in srgb,var(--c) 55%,transparent)}
+footer{bottom:max(env(safe-area-inset-bottom),var(--pad));text-shadow:0 1px 5px #000b}
+.stone{gap:14px}
+.stone svg{width:50px;height:40px;color:#c4c0dc;stroke-width:1.2}
+.stone strong{font-weight:550;font-size:16px;letter-spacing:-.25px}
+.stone small{display:block;margin-top:4px;font-size:12px;font-weight:400;color:#acabba;letter-spacing:.15px}
+.stone b{padding:0 6px;font-weight:400;color:#77798c}
+.hints{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap;gap:20px;font-size:13px;color:#acaebb}
+.hint{gap:8px}
+.hint svg{height:17px;width:17px;color:#bebecd}
+.hints::before{content:"";width:1px;height:13px;background:#ffffff2e;order:1}
+.hint:last-child{order:2}
+.touch,.leave{display:none}
+:fullscreen .leave{display:block}:fullscreen .enter{display:none}
+#error{position:fixed;top:50%;left:50%;max-width:85vw;transform:translate(-50%,-50%);white-space:pre-wrap;user-select:text}
+@media (pointer:coarse){.touch{display:inline}.mouse{display:none}}
+@media (max-width:960px){.hints{left:58%}.panel{width:262px;padding:0 17px}.brand span{display:none}}
+@media (max-width:720px),(max-height:540px){:root{--pad:16px}button{width:38px;height:38px;border-radius:11px}#settings{width:38px;padding:0}#settings span,.hints{display:none}.brand{font-size:22px;gap:9px}.logo{width:31px;height:32px}.brand span{display:none}.tools{gap:7px}.panel{top:calc(max(env(safe-area-inset-top),var(--pad)) + 49px);width:266px}section{padding:17px 0}.stone svg{width:41px}.stone strong{font-size:14px}.stone small{font-size:11px}.stone{gap:11px}}
+@media(max-width:720px) and (min-height:540px),(max-width:539px) and (min-height:450px){.panel{top:auto;bottom:calc(max(env(safe-area-inset-bottom),var(--pad)) + 55px);width:calc(100% - var(--pad)*2);transform-origin:bottom right;padding:0 19px}.panel[inert]{transform:translateY(7px)}.panel section{padding:14px 0}#spotOptions{display:grid;grid-template-columns:119px 1fr;column-gap:20px;align-items:center}#spotOptions .sub{margin-top:11px}#spotOptions .sub:first-child{grid-row:span 2;display:block;font-size:0}.swatch{width:fit-content}#spotOptions input[type=range]{margin:1px 0 0}input[type=range]+.row{margin-top:13px}.spectrum{margin-top:11px}}
+@media(max-width:720px) and (min-height:540px) and (max-height:679px),(max-width:539px) and (min-height:450px) and (max-height:539px){.panel{bottom:14px}.panel section{padding:10px 0}input[type=range]{margin-top:5px}input[type=range]+.row{margin-top:9px}body:has(.panel:not([inert])) footer{display:none}}
+@media (max-width:375px){.panel{padding:0 14px}.spectrum{font-size:11px}#spotOptions{column-gap:13px}}
+@media (max-height:580px) and (min-width:540px){.panel{width:242px}.panel section{padding:13px 0}.hints{display:none}}
+@media (max-height:499px){body:has(.panel:not([inert])) #full{visibility:hidden}}
+@media (min-width:540px) and (max-height:469px){
+  .panel{font-size:13px;width:255px;padding:0 15px;max-height:calc(100dvh - 76px)}
+  .panel section{padding:10px 0}.spectrum{margin-top:9px;font-size:11px}
+  input[type=range]{margin:4px 0 -4px}input[type=range]+.row{margin-top:9px}
+  #spotOptions{display:grid;grid-template-columns:104px 1fr;column-gap:13px;align-items:center}
+  #spotOptions .sub{margin-top:7px}#spotOptions .sub:first-child{display:block;grid-row:span 2;font-size:0}
+  .swatch{width:fit-content;padding:5px 7px;gap:6px}#spotOptions input[type=range]{margin:0}
+}
+@media (min-width:540px) and (max-height:339px){.panel section{padding:6px 0}.spectrum{margin-top:6px}}
+</style>
+</head>
+<body>
+<canvas id="scene" tabindex="0" aria-label="Rotating round brilliant diamond. Drag or use arrow keys to orbit. Scroll, pinch or use plus and minus to zoom."></canvas>
+<svg id="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><defs>
+<symbol id="rotate" viewBox="0 0 24 24"><path d="M12 3v18M6 7.5C3.5 8.5 2 10 2 12c0 3 4.5 5.2 10 5.2S22 15 22 12c0-1.6-1.2-3-3.5-4M3 7l3.8.2-.5 3.9"/></symbol>
+<symbol id="sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.3"/><path d="M12 1.5V4m0 16v2.5M1.5 12H4m16 0h2.5M4.6 4.6l1.8 1.8m11.2 11.2 1.8 1.8M4.6 19.4l1.8-1.8M17.6 6.4l1.8-1.8"/></symbol>
+<symbol id="spotlight" viewBox="0 0 24 24"><path d="M7 3h10v5l-3 3h-4L7 8zM9 10l-3 4h12l-3-4M7 17l-2 4m7-4v5m5-5 2 4"/></symbol>
+<symbol id="laser" viewBox="0 0 24 24"><path d="m3 17 10-7m-8 9 10-7M3 13l8-5M17 2v3m5 2h-3m1.8-3.8-2.2 2.2M16 7l-2-2m4 4 2 2"/></symbol>
+</defs></svg>
+<header>
+  <div class="brand"><svg class="logo" viewBox="0 0 40 40" aria-hidden="true"><defs><linearGradient id="edge" x1="0" x2="1" y1=".2" y2=".8"><stop stop-color="#e4dcff"/><stop offset=".48" stop-color="#b9a5ff"/><stop offset="1" stop-color="#8474ef"/></linearGradient></defs><path fill="url(#edge)" d="M18.5 1.8a1.8 1.8 0 0 1 3 0L39 31H27.6L13 12z"/><path fill="#d5cbff" d="M11.5 14.5 25 32.2l-15-6.7L1 31z"/><path fill="#9985fc" d="M1 34 10 28l16 7z"/><path fill="#6b58c7" d="m20 6 7.6 25L13 12z"/></svg>Prism<span>Diamond Optics</span></div>
+  <div class="tools">
+    <button id="reset" title="Reset scene (R)" aria-label="Reset scene"><svg viewBox="0 0 24 24"><path d="M3.3 10a8.8 8.8 0 1 1 1.5 7.2M3.3 4.5V10h5.5"/></svg></button>
+    <button id="pause" aria-label="Pause rotation" title="Pause rotation (Space)" aria-pressed="false"><svg class="pause" viewBox="0 0 24 24" style="stroke:none;fill:currentColor"><rect x="5.7" y="4.5" rx="1" width="4.2" height="15"/><rect x="14.1" y="4.5" rx="1" width="4.2" height="15"/></svg><svg class="play" viewBox="0 0 24 24" fill="currentColor"><path d="m7 4 12 8-12 8z"/></svg></button>
+    <button id="settings" aria-controls="panel" aria-expanded="true" title="Settings (S)" aria-label="Settings"><svg viewBox="0 0 24 24"><path d="M3 7h3m5 0h10M3 17h10m5 0h3"/><circle cx="8.5" cy="7" r="2.5"/><circle cx="15.5" cy="17" r="2.5"/></svg><span>Settings</span></button>
+  </div>
+</header>
+<form id="panel" class="panel" aria-label="Scene settings" autocomplete="off">
+  <section>
+    <label class="row" for="speed"><span class="name"><svg><use href="#rotate"/></svg>Rotation speed</span><output id="speedVal" for="speed"></output></label>
+    <input id="speed" type="range" min="0" max="3" step="0.1" value="1">
+    <label class="row" for="ambient"><span class="name"><svg><use href="#sun"/></svg>Ambient light</span><output id="ambientVal" for="ambient"></output></label>
+    <input id="ambient" type="range" min="0" max="100" value="30">
+  </section>
+  <section>
+    <label class="row"><span class="name"><svg><use href="#spotlight"/></svg>Spotlight</span><input id="spot" type="checkbox" role="switch" checked></label>
+    <div id="spotOptions">
+      <label class="row sub">Color<span class="swatch"><i></i><span id="hex">#FFFFFF</span><svg viewBox="0 0 16 16"><path d="m4.5 6 3.5 3.5L11.5 6"/></svg><input id="color" type="color" value="#ffffff" aria-label="Spotlight color"></span></label>
+      <label class="row sub" for="power">Intensity<output id="powerVal" for="power"></output></label>
+      <input id="power" type="range" min="0" max="100" value="80">
+    </div>
+  </section>
+  <section>
+    <label class="row"><span class="name"><svg><use href="#laser"/></svg>RGB lasers</span><input id="lasers" type="checkbox" role="switch" checked></label>
+    <div class="spectrum"><span><i style="--c:#ff5867"></i>650 nm</span><span><i style="--c:#4ce599"></i>532 nm</span><span><i style="--c:#528fff"></i>450 nm</span></div>
+  </section>
+</form>
+<footer>
+  <div class="stone"><svg viewBox="0 0 56 41" aria-hidden="true"><path d="M2 12 13 3h30l11 9v2L28 38 2 14zM2 12h52M2 14h52m-45 0 19 24L19 14m28 0L28 38l9-24M3 12l12-3 5 3 8-9 8 9 5-3 12 3M13 3l2 6 13-6 13 6 2-6"/></svg><div><strong>Round Brilliant</strong><small>57 facets <b>·</b> IOR 2.417</small></div></div>
+  <div class="hints"><span class="hint"><svg viewBox="0 0 24 24"><path d="M8 12V5a1.6 1.6 0 0 1 3.2 0v6-8a1.6 1.6 0 0 1 3.2 0v8-6a1.6 1.6 0 0 1 3.2 0v7-4a1.6 1.6 0 0 1 3.2 0v6.2c0 4-2.4 7.3-7.5 7.3h-.7c-3.1 0-5.2-1.7-6.3-3.6l-3.5-5.7c-1-2 .5-3.3 2.1-2.3L8 13z"/></svg>Drag to orbit</span><span class="hint"><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span class="mouse">Scroll to zoom</span><span class="touch">Pinch to zoom</span></span></div>
+  <button id="full" title="Full screen (F)" aria-label="Full screen"><svg class="enter" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M9 20H4v-5m11 5h5v-5"/></svg><svg class="leave" viewBox="0 0 24 24"><path d="M4 9h5V4m11 5h-5V4M4 15h5v5m11-5h-5v5"/></svg></button>
+</footer>
+<pre id="error" hidden></pre>
+<script>
+'use strict';
+(() => {
+const $ = id => document.getElementById(id);
+const canvas=$('scene'), gl=canvas.getContext('webgl2',{alpha:false,antialias:false,preserveDrawingBuffer:false});
+function fail(text){$('error').hidden=false;$('error').textContent=text;throw new Error(text)}
+if(!gl)fail('This viewer requires WebGL 2. Enable hardware acceleration and reload.');
+const hdr=!!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
+const renderer=gl.getExtension('WEBGL_debug_renderer_info');
+// CPU rasterizers have considerably less fill rate. Keep the same ray physics
+// but use a smaller drawing buffer, photon budget and reflection buffer.
+const software=renderer&&/swiftshader|llvmpipe|softpipe|software/i.test(gl.getParameter(renderer.UNMASKED_RENDERER_WEBGL));
+const PI=Math.PI, {sin,cos,sqrt,exp,abs,max,min}=Math;
+const clamp=(x,a,b)=>min(b,max(a,x));
+const add=(a,b,t=1)=>[a[0]+b[0]*t,a[1]+b[1]*t,a[2]+b[2]*t];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const norm=a=>{const s=1/sqrt(dot(a,a));return a.map(v=>v*s)};
+function turn(p,t){return [p[0]*cos(t)-p[2]*sin(t),p[1],p[0]*sin(t)+p[2]*cos(t)]}
+// All lengths in girdle radii, +Y up, the girdle centered at the origin.
+const floorY=-1.265, lampY=3.65;
+// Two-term Sellmeier model for diamond; wavelengths in micrometers.
+const iors=[.650,.532,.450].map(l=>sqrt(1+.3306/(1-(.175/l)**2)+4.3356/(1-(.106/l)**2)));
+const absorption=[.028,.018,.012];
+
+// A single intersection of half spaces defines both the rasterized entry faces
+// and the solid used by all ray queries. 57 optical faces plus the narrow belt.
+const planes=[];
+function plane(theta,slope,y,d){
+  const len=Math.hypot(slope,y);
+  planes.push([cos(theta)*slope/len,y/len,sin(theta)*slope/len,d/len]);
+}
+const g=.028, crown=Math.tan(34.5*PI/180), pavilion=Math.tan(40.75*PI/180), table=.56;
+const tableY=g+crown*(1-table), mid=.772, lower=.24, c8=cos(PI/8), c16=cos(PI/16);
+const jointY=g+crown*(1-mid*c8), star=(tableY-jointY)/(mid-table*c8);
+const upperSlope=(jointY-g)/(c16*(1-mid)), lowerSlope=pavilion*(1-lower*c8)/(c16*(1-lower));
+plane(0,0,1,tableY);
+for(let i=0;i<8;i++){
+  const t=i*PI/4;
+  plane(t,crown,1,g+crown);
+  plane(t,pavilion,-1,g+pavilion);
+  plane(t+PI/8,star,1,tableY+star*table*c8);
+  for(const a of [t+PI/16,t+3*PI/16]){
+    plane(a,upperSlope,1,g+upperSlope*c16);
+    plane(a,lowerSlope,-1,g+lowerSlope*c16);
+  }
+}
+for(let i=0;i<32;i++)plane((i+.5)*PI/16,1,0,cos(PI/32));
+// Clip a polygon on each plane to its neighbors. The edge distance and
+// adjacent face normal allow a very small polished bevel at the silhouette.
+function makeMesh(){
+  const vertices=[];
+  for(const face of planes){
+    const n=face.slice(0,3), o=n.map(v=>v*face[3]);
+    const u=norm(cross(n,abs(n[1])<.9?[0,1,0]:[1,0,0])),v=cross(n,u);
+    let poly=[[-2,-2],[2,-2],[2,2],[-2,2]].map(([x,y])=>add(add(o,u,x),v,y));
+    for(const f of planes){
+      if(f===face)continue;
+      const clipped=[];
+      poly.forEach((a,i)=>{
+        const b=poly[(i+1)%poly.length], da=dot(f,a)-f[3],db=dot(f,b)-f[3];
+        if(da<=1e-8)clipped.push(a);
+        if((da< -1e-8&&db>1e-8)||(db< -1e-8&&da>1e-8))clipped.push(add(a,add(b,a,-1),da/(da-db)));
+      });
+      poly=clipped;
+    }
+    const center=poly.reduce((p,q)=>add(p,q,1/poly.length),[0,0,0]);
+    poly.forEach((a,i)=>{
+      const b=poly[(i+1)%poly.length], ab=add(b,a,-1);
+      if(dot(ab,ab)<1e-12)return;
+      const h=abs(dot(add(center,a,-1),cross(n,norm(ab))));
+      const neighbor=planes.find(f=>f!==face&&abs(dot(f,a)-f[3])<1e-6&&abs(dot(f,b)-f[3])<1e-6);
+      const data=[...n,...neighbor.slice(0,3)];
+      vertices.push(...center,...data,h,...a,...data,0,...b,...data,0);
+    });
+  }
+  return new Float32Array(vertices);
+}
+const mesh=makeMesh();
+function buffer(data){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);return b}
+const meshVA=gl.createVertexArray();gl.bindVertexArray(meshVA);buffer(mesh);
+for(let i=0;i<4;i++){gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===3?1:3,gl.FLOAT,false,40,i*12)}
+gl.bindVertexArray(null);
+
+const common=`#version 300 es
+precision highp float;
+precision highp int;
+const float FLOOR=${floorY},LAMP=${lampY};
+// Angular intensity of the lamp: a focused central cone and a little spill.
+float profile(float r){return .986*(1.-smoothstep(.925,.995,r))+.014*exp(-.32*r*r);}
+const vec3 IOR=vec3(${iors}), ABSORB=vec3(${absorption});
+const int N=${planes.length};
+uniform vec4 faces[N];
+uniform mat3 spin;
+uniform vec3 eye,right,up,forward,light;
+uniform vec2 scale,shift;
+uniform float ambient;
+vec4 project(vec3 p){
+  vec3 q=p-eye;
+  float z=dot(q,forward);
+  return vec4(vec2(dot(q,right),dot(q,up))*scale+shift*z,z-.08,z);
+}
+// Exact, unpolarized dielectric power reflectance; eta is n_incident / n_transmitted.
+float fresnel(float ci,float eta,out float ct){
+  float k=1.-eta*eta*max(0.,1.-ci*ci);
+  ct=sqrt(max(0.,k));
+  if(k<=0.)return 1.;
+  vec2 r=(vec2(eta*ci,ci)-vec2(ct,eta*ct))/(vec2(eta*ci,ci)+vec2(ct,eta*ct));
+  return .5*dot(r,r);
+}
+// Fold the point into one 22.5 degree sector. For each of the rings of
+// equivalent planes only the nearest azimuth can maximize signed distance.
+vec4 supportPlane(vec3 p){
+  vec2 a=abs(p.xz);
+  bool swapAxes=a.y>a.x;
+  if(swapAxes)a=a.yx;
+  const mat2 bisect=mat2(.707106781,.707106781,.707106781,-.707106781);
+  bool fold=a.y>.414213562*a.x;
+  if(fold)a=bisect*a;
+  vec4 q=vec4(a.x,p.y,a.y,-1.);
+  vec4 f=faces[0];float h=dot(f,q);
+  ${[1,2,3,4,5,57,58].map(i=>`{vec4 v=faces[${i}];float k=dot(q,v);f=k>h?v:f;h=max(h,k);}`).join('\n  ')}
+  if(fold)f.xz=bisect*f.xz;
+  if(swapAxes)f.xz=f.zx;
+  f.xz*=mix(vec2(-1),vec2(1),greaterThanEqual(p.xz,vec2(0)));
+  return f;
+}
+// Start past the exit on the bounding sphere. Each violated half-space
+// shortens the upper bound. Once inside all planes the last hit is exact.
+float exitHit(vec3 p,vec3 d,out vec3 normal){
+  float b=dot(p,d),t=sqrt(max(0.,b*b+1.002-dot(p,p)))-b;
+  for(int j=0;j<8;j++){
+    vec3 q=p+t*d;
+    vec4 f=supportPlane(q);
+    if(j>0 && dot(f.xyz,q)<=f.w+.000001)break;
+    t=max(0.,f.w-dot(f.xyz,p))/max(.0000001,dot(f.xyz,d));
+    normal=f.xyz;
+  }
+  return t;
+}
+`;
+const screen=`out vec2 uv;
+void main(){uv=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(uv*2.-1.,0.,1.);}`;
+// Importance-sample the part of the overhead emitter's cone intercepted by
+// the stone. One photon per vertex; Fresnel roulette preserves power in
+// expectation (including external reflection). RGB shares the random stream.
+const photonVertex=`
+uniform int channel;
+uniform float count;
+out vec3 energy;
+uint seed;
+float random(){
+  seed=seed*1664525u+1013904223u;
+  uint x=seed;x^=x>>16;x*=0x7feb352du;x^=x>>15;x*=0x846ca68bu;x^=x>>16;
+  return float(x)*(1./4294967296.);
+}
+void main(){
+  gl_Position=vec4(3.,3.,3.,1.);gl_PointSize=${software?'8.':'5.'};energy=vec3(0);
+  seed=uint(gl_VertexID);
+  float phase=random()*6.2831853;
+  float r=sqrt(random());
+  vec3 p=vec3(.024*r*cos(phase),LAMP,.024*r*sin(phase));
+  phase=random()*6.2831853;
+  r=1.04*sqrt((float(gl_VertexID)+.5)/count);
+  vec3 d=normalize(vec3(r*cos(phase),0.,r*sin(phase))-p);
+  float t=0.,farT=1e5;
+  vec3 n=vec3(0);
+  for(int j=0;j<N;j++){
+    vec4 f=faces[j];float den=dot(f.xyz,d);
+    float a=f.w-dot(f.xyz,p);
+    if(den<0.){if(a<t*den){t=a/den;n=f.xyz;}}
+    else if(den>0.)farT=min(farT,a/den);
+  }
+  if(t>farT)return;
+  float index=IOR[channel],ct,ci=clamp(-dot(d,n),0.,1.);
+  float power=profile(length(d.xz)*LAMP/(-d.y))*pow(-d.y,3.)*3.141593*1.04*1.04*pow((LAMP-FLOOR)/LAMP,2.)*102.4*102.4/count;
+  p+=t*d;
+  if(random()<fresnel(ci,1./index,ct))d=reflect(d,n);
+  else{
+    d=d/index+(ci/index-ct)*n;
+    for(int j=0;j<20;j++){
+      t=exitHit(p,d,n);p+=t*d;
+      power*=exp(-t*ABSORB[channel]);
+      ci=clamp(dot(d,n),0.,1.);
+      float R=fresnel(ci,index,ct);
+      if(R<1. && random()>=R){d=index*d+(ct-index*ci)*n;break;}
+      if(j==19)return;
+      d=reflect(d,n);
+    }
+  }
+  if(d.y>=0.)return;
+  p+=d*((FLOOR-p.y)/d.y);
+  energy[channel]=power;
+  gl_Position=vec4(p.xz*.2,0.,1.);
+}`;
+const photonFrag=`
+in vec3 energy;
+out vec4 frag;
+void main(){
+  vec2 q=gl_PointCoord-.5;
+  frag=vec4(energy*(exp(-17.*dot(q,q))*${software ? .0851 : .2178}),0.);
+}`;
+// Average the 16 equivalent paths under the cut's dihedral symmetries.
+const symmetry=`
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D samples;
+void main(){
+  vec2 p=uv-.5;vec3 total=vec3(0);
+  for(int i=0;i<8;i++){
+    total+=texture(samples,p+.5).rgb+texture(samples,vec2(p.x,-p.y)+.5).rgb;
+    p=vec2(p.x-p.y,p.y+p.x)*.70710678;
+  }
+  frag=vec4(total/16.,1.);
+}`;
+const field=`
+uniform sampler2D caustics,laserMap;
+vec3 groundLight(vec3 p){
+  vec2 q=(p*spin).xz;
+  float r=length(q);
+  // Direct irradiance: project the rim's silhouette from the finite lamp.
+  float a=atan(q.y,q.x+1e-10),height=LAMP-FLOOR;
+  float edge=r*cos(mod(a,.19634954)-.09817477)-.995185*height/(LAMP-.02);
+  float direct=smoothstep(-.022,.022,edge)*profile(r*LAMP/height)*pow(inversesqrt(1.+r*r/(height*height)),3.);
+  vec3 flux=textureLod(caustics,q*.1+.5,0.).rgb*(1.-smoothstep(4.5,5.,r));
+  vec3 lasers=textureLod(laserMap,p.xz/16.+.5,0.).rgb*(1.-smoothstep(7.5,8.,r));
+  return ambient*vec3(.004,.006,.013)+light*((direct+flux)*.67)+lasers;
+}
+// Angular studio radiance: broad softboxes, dark flags and strip lights.
+// This entire environment (including its reflection) is switched off at zero ambient.
+vec3 studio(vec3 d){
+  float y=d.y,a=atan(d.x,d.z);
+  vec3 sky=vec3(.004,.008,.027)+vec3(.012,.029,.083)*max(0.,y);
+  float panels=smoothstep(.18,.24,sin(5.*a+.4))*(1.-smoothstep(.76,.80,y))*smoothstep(.12,.145,y);
+  sky+=panels*mix(vec3(.07,.22,.52),vec3(1.7,2.05,2.95),smoothstep(.12,.73,y));
+  sky+=vec3(1.8,2.35,3.5)*smoothstep(.83,.9,y)*smoothstep(-.25,.12,sin(3.*a-.3))*(1.-smoothstep(.967,.982,y));
+  sky+=vec3(.9,1.1,1.7)*exp(-55.*abs(y-.07));
+  sky+=vec3(4.,4.4,5.)*(1.-smoothstep(.07,.11,abs(sin(a*4.+.55))))*smoothstep(.03,.13,y);
+  sky+=vec3(.8,.5,1.5)*pow(max(0.,dot(d,normalize(vec3(-1.,.3,-.6)))),16.);
+  return sky*ambient*.68;
+}
+vec3 radiance(vec3 p,vec3 d){
+  if(d.y<-.001){
+    vec3 pt=p+d*((FLOOR-p.y)/d.y);
+    vec3 gloss=studio(vec3(d.x,-d.y,d.z))*(.12+.6*pow(1.+d.y,5.));
+    return groundLight(pt)+gloss;
+  }
+  vec3 l=vec3(0,LAMP,0)-p;
+  float nearLamp=max(0.,dot(d,normalize(l)));
+  return studio(d)+light*profile(length(l.xz)*LAMP/l.y)*(14.*pow(nearLamp,4000.)+.18*pow(nearLamp,42.));
+}
+`;
+const gemVertex=`
+layout(location=0)in vec3 pos;
+layout(location=1)in vec3 normal;
+layout(location=2)in vec3 neighbor;
+layout(location=3)in float edge;
+out vec3 P;
+flat out vec3 n,m;
+out float h;
+void main(){P=pos;n=normal;m=neighbor;h=edge;gl_Position=project(spin*pos);}`;
+const gemFrag=field+`
+in vec3 P;
+flat in vec3 n,m;
+in float h;
+out vec4 frag;
+uniform int bounces;
+// Finite internal beam segments in stone coordinates. Integrate a narrow
+// Gaussian scattering lobe at the closest approach to each viewing segment.
+uniform int beamCount[3];
+uniform vec4 beamA[24],beamB[24];
+float inScatter(int c,vec3 p,vec3 d,float t){
+  float sum=0.;
+  for(int j=0;j<beamCount[c];j++){
+    int i=c*8+j;
+    vec3 e=beamB[i].xyz,q=beamA[i].xyz-p;
+    float a=dot(d,e),b=dot(q,d),f=dot(q,e);
+    float u=clamp((b*a-f)/max(1.-a*a,.00001),0.,beamB[i].w);
+    float v=clamp(b+a*u,0.,t);
+    u=clamp(a*v-f,0.,beamB[i].w);
+    vec3 dr=q+u*e-v*d;
+    float r2=dot(dr,dr);
+    sum+=beamA[i].w*(.094*exp(-r2*6200.)+.005*exp(-r2*360.));
+  }
+  return sum;
+}
+float trace(int c,vec3 d,vec3 reflected){
+  float index=IOR[c],ci=clamp(-dot(d,n),0.,1.),ct;
+  float R=fresnel(ci,1./index,ct);
+  float L=R*reflected[c],weight=1.-R;
+  d=d/index+(ci/index-ct)*n;
+  vec3 p=P;
+  for(int i=0;i<bounces;i++){
+    vec3 f;
+    float t=exitHit(p,d,f);
+    if(i<5)L+=weight*inScatter(c,p,d,t);
+    p+=d*t;
+    weight*=exp(-t*ABSORB[c]);
+    ci=clamp(dot(d,f),0.,1.);
+    R=fresnel(ci,index,ct);
+    if(R<1.){
+      vec3 outDir=d*index+(ct-index*ci)*f;
+      L+=weight*(1.-R)*radiance(spin*p,spin*outDir)[c];
+      weight*=R;
+      if(weight<.006)break;
+    }
+    d=reflect(d,f);
+  }
+  return L;
+}
+void main(){
+  vec3 d=normalize(P-eye*spin);
+  vec3 reflected=radiance(spin*P,spin*reflect(d,n));
+  vec3 col=vec3(trace(0,d,reflected),trace(1,d,reflected),trace(2,d,reflected));
+  float width=max(.0015,.8*fwidth(h));
+  float bevel=1.-smoothstep(.0001,width,h);
+  vec3 bn=normalize(n+m);
+  vec3 glint=radiance(spin*P,spin*reflect(d,bn));
+  col=mix(col,glint*.64+ambient*vec3(.26,.32,.47),bevel*.63);
+  frag=vec4(col,1.);
+}`;
+const roomFrag=field+`
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D mirrorMap;
+float hash(vec2 p){vec3 a=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));a+=dot(a,a.yzx+33.33);return fract((a.x+a.y)*a.z);}
+void main(){
+  vec2 screen=(uv*2.-1.-shift)/scale;
+  vec3 rd=normalize(forward+right*screen.x+up*screen.y);
+  float t=rd.y<-.00001?(FLOOR-eye.y)/rd.y:1e4;
+  vec3 p=eye+t*rd;
+  float r=length(p.xz);
+  float haze=exp(-.068*r*r);
+  vec3 sky=ambient*vec3(.0018,.0027,.008)*(.35+1.8*exp(-abs(rd.y)*6.));
+  vec3 col=sky;
+  if(r<45.){
+    float noise=hash(floor(p.xz*310.));
+    vec3 floorCol=groundLight(p)*(.94+.12*noise);
+    vec3 spec=textureLod(mirrorMap,uv+(noise-.5)*.004,2.85).rgb;
+    floorCol+=spec*.095;
+    col=mix(sky,floorCol,exp(-.008*r*r));
+  }
+  // Single-scattering approximation integrated across the lamp's vertical cone.
+  float a=clamp(-dot(eye.xz,rd.xz)/max(.001,dot(rd.xz,rd.xz)),0.,t);
+  vec3 q=eye+a*rd;
+  float cone=max(.1,(LAMP-q.y)*.292),rad=length(q.xz)/cone;
+  float shaft=(exp(-rad*rad*2.7)*.016+.012*(1.-smoothstep(.72,1.1,rad)));
+  shaft*=smoothstep(-.35,.65,q.y)*(1.-smoothstep(LAMP-.24,LAMP,q.y))/max(cone,.3);
+  col+=light*(shaft+.001*haze)+ambient*vec3(.001,.002,.006)*exp(-.85*dot(q,q));
+  frag=vec4(col,1.);
+}`;
+// One camera-facing ribbon per sampled ray. Endpoints are clipped in 3D,
+// and the depth buffer occludes the parts behind the crystal.
+const airVertex=`
+layout(location=0)in vec3 a;
+layout(location=1)in vec3 b;
+layout(location=2)in vec3 power;
+layout(location=3)in float kind;
+out vec2 coord;
+out float path;
+flat out vec3 energy;
+flat out float mode;
+uniform vec2 viewSize;
+void main(){
+  vec2 corner=vec2(gl_VertexID&1,gl_VertexID>>1);
+  vec4 A=project(a),B=project(b);
+  energy=power;mode=kind;path=0.;
+  if(kind==2.){
+    coord=corner*2.-1.;
+    gl_Position=A+vec4(coord*.11*scale,-.00012,0);
+    return;
+  }
+  float farEnd=1.;
+  if(B.w<.065){farEnd=clamp((A.w-.065)/(A.w-B.w),0.,1.);B=mix(A,B,farEnd);}
+  vec2 delta=(B.xy/B.w-A.xy/A.w)*viewSize;
+  vec2 normal=normalize(vec2(-delta.y,delta.x)+1e-8);
+  gl_Position=mix(A,B,corner.x);
+  float width=max(.0017,.92*gl_Position.w/(scale.y*viewSize.y));
+  coord=vec2(corner.y*2.-1.,0.);
+  gl_Position.xy+=normal*coord.x*width*10.*scale;
+  path=corner.x*farEnd*distance(a,b);
+}`;
+const airFrag=`
+in vec2 coord;
+in float path;
+flat in vec3 energy;
+flat in float mode;
+out vec4 frag;
+void main(){
+  float r2=dot(coord,coord);
+  float g=mode==2.?38.*exp(-r2*125.)+.85*exp(-r2*6.):
+    (exp(-50.*r2)+.018*exp(-3.*r2))*(mode==1.?9.5:1.55)*exp(-path*(mode==1.?.07:.43));
+  frag=vec4(energy*g,0.);
+}`;
+// Project the circular beam cross section along the incident direction: at
+// grazing incidence the footprint elongates and its irradiance drops.
+const spotVertex=`
+layout(location=0)in vec3 a;
+layout(location=1)in vec3 d;
+layout(location=2)in vec3 power;
+out vec2 q;
+flat out vec3 energy;
+void main(){
+  q=vec2(gl_VertexID&1,gl_VertexID>>1)*2.-1.;
+  float ci=max(.001,-d.y);
+  vec2 u=normalize(d.xz+1e-12),v=vec2(u.y,-u.x);
+  gl_Position=vec4((a.xz+.15*(q.x*u/ci+q.y*v))*.125,0.,1.);
+  energy=power*ci;
+}`;
+const spotFrag=`
+in vec2 q;
+flat in vec3 energy;
+out vec4 frag;
+void main(){float r=dot(q,q);frag=vec4(energy*(55.*exp(-r*60.)+.36*exp(-r*6.)),0.);}`;
+const finalFrag=`
+in vec2 uv;
+out vec4 frag;
+uniform sampler2D image;
+void main(){
+  vec2 stepUV=vec2(.31,.11)/vec2(textureSize(image,0));
+  vec2 stepVU=vec2(-stepUV.y,stepUV.x);
+  vec3 col=.25*(textureLod(image,uv+stepUV,0.).rgb+textureLod(image,uv-stepUV,0.).rgb+
+                textureLod(image,uv+stepVU,0.).rgb+textureLod(image,uv-stepVU,0.).rgb);
+  vec3 halo=textureLod(image,uv,1.8).rgb*.11+textureLod(image,uv,3.3).rgb*.12
+           +textureLod(image,uv,4.7).rgb*.10+textureLod(image,uv,6.).rgb*.075;
+  float hi=max(halo.r,max(halo.g,halo.b)),lo=min(halo.r,min(halo.g,halo.b));
+  col+=halo*mix(.18,.86,smoothstep(.32,.85,(hi-lo)/(hi+.002)));
+  col*=1.-.69*smoothstep(.55,1.34,length((uv-.5)*vec2(2.1,1.88)));
+  col+=max(0.,max(col.r,max(col.g,col.b))-1.4)*.050;
+  col=pow(clamp((col*(2.51*col+.03))/(col*(2.43*col+.59)+.14),0.,1.),vec3(.4545));
+  frag=vec4(col,1.);
+}`;
+function shader(type,source){
+  const sh=gl.createShader(type);gl.shaderSource(sh,common+source);gl.compileShader(sh);
+  if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))fail(gl.getShaderInfoLog(sh));
+  return sh;
+}
+function program(v,f){
+  const p=gl.createProgram();
+  for(const sh of [shader(gl.VERTEX_SHADER,v),shader(gl.FRAGMENT_SHADER,f)]){gl.attachShader(p,sh);gl.deleteShader(sh)}
+  gl.linkProgram(p);if(!gl.getProgramParameter(p,gl.LINK_STATUS))fail(gl.getProgramInfoLog(p));
+  const locations={};const uniform=k=>k in locations?locations[k]:(locations[k]=gl.getUniformLocation(p,k));
+  gl.useProgram(p);
+  if(uniform('faces[0]'))gl.uniform4fv(uniform('faces[0]'),planes.slice(0,v===photonVertex?planes.length:59).flat());
+  return {p,uniform};
+}
+const gem=program(gemVertex,gemFrag), room=program(screen,roomFrag), finish=program(screen,finalFrag);
+function surface(w,h,depth=false,mips=false){
+  const fb=gl.createFramebuffer(),tex=gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D,tex);
+  gl.texStorage2D(gl.TEXTURE_2D,mips?Math.floor(Math.log2(max(w,h)))+1:1,hdr?gl.RGBA16F:gl.RGBA8,w,h);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,mips?gl.LINEAR_MIPMAP_LINEAR:gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);
+  let db;
+  if(depth){db=gl.createRenderbuffer();gl.bindRenderbuffer(gl.RENDERBUFFER,db);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT24,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,db)}
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)fail('Unable to allocate the render target.');
+  return {w,h,fb,tex,dispose(){gl.deleteTexture(tex);gl.deleteFramebuffer(fb);if(db)gl.deleteRenderbuffer(db)}};
+}
+function target(s){gl.bindFramebuffer(gl.FRAMEBUFFER,s?.fb||null);gl.viewport(0,0,s?.w||canvas.width,s?.h||canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT)}
+function sampler(u,key,tex,unit){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,tex);gl.uniform1i(u(key),unit)}
+const flux=surface(1024,1024);
+// Axial symmetry of the source makes this irradiance map invariant in object space.
+function traceLamp(){
+  const raw=surface(1024,1024);target(raw);
+  const photons=program(photonVertex,photonFrag),count=software?135000:850000;
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);
+  gl.uniform1f(photons.uniform('count'),count);
+  for(let i=0;i<3;i++){
+    gl.uniform1i(photons.uniform('channel'),i);
+    gl.drawArrays(gl.POINTS,0,count);
+  }
+  gl.disable(gl.BLEND);gl.deleteProgram(photons.p);
+  target(flux);const average=program(screen,symmetry);
+  sampler(average.uniform,'samples',raw.tex,0);gl.drawArrays(gl.TRIANGLES,0,3);
+  gl.deleteProgram(average.p);raw.dispose();
+}
+traceLamp();
+const air=program(airVertex,airFrag),spots=program(spotVertex,spotFrag),laserMap=surface(1024,1024);
+const rayVA=gl.createVertexArray();gl.bindVertexArray(rayVA);
+const rayBuffer=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,rayBuffer);
+for(let i=0;i<4;i++){
+  gl.enableVertexAttribArray(i);gl.vertexAttribPointer(i,i===3?1:3,gl.FLOAT,false,40,i*12);gl.vertexAttribDivisor(i,1);
+}
+gl.bindVertexArray(null);
+function instances(data){
+  gl.bindVertexArray(rayVA);gl.bindBuffer(gl.ARRAY_BUFFER,rayBuffer);
+  gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(data),gl.STREAM_DRAW);
+  gl.enable(gl.BLEND);gl.blendFunc(gl.ONE,gl.ONE);gl.depthMask(false);
+  gl.drawArraysInstanced(gl.TRIANGLE_STRIP,0,4,data.length/10);
+  gl.depthMask(true);gl.disable(gl.BLEND);gl.bindVertexArray(null);
+}
+const emitters=[
+  [[-.72,.172,.18],[1,-.285,-.075]],
+  [[-.87,.052,.255],[1,-.235,-.075]],
+  [[-.75,-.175,.28],[1,-.17,-.075]]
+];
+const beamA=new Float32Array(24*4),beamB=new Float32Array(24*4),beamCount=new Int32Array(3);
+const rays=[],footprints=[];
+let lastBeamAngle;
+// A collimated bundle has fixed world-space origin and direction. Split its
+// power at *every* interface; outside a convex solid it cannot hit it again.
+function traceLasers(angle,enabled){
+  const beamAngle=enabled?angle:null;
+  if(beamAngle===lastBeamAngle)return;
+  lastBeamAngle=beamAngle;
+  rays.length=footprints.length=0;beamCount.fill(0);
+  const samples=software?13:25;
+  for(let c=0;enabled&&c<3;c++){
+    const [aim,axis]=emitters[c],ior=iors[c],dir=norm(axis),x=norm(cross(dir,[0,1,0])),y=cross(x,dir);
+    const inside=new Map();
+    function color(power){const rgb=[0,0,0];rgb[c]=power/samples;return rgb}
+    function emit(point,direction,power,incident=false){
+      if(power<.004)return;
+      const p=turn(point,angle),d=turn(direction,angle);
+      const distance=d[1]<0?(floorY-p[1])/d[1]:40;
+      const end=add(p,d,min(distance,24));
+      rays.push(...p,...end,...color(power),incident?1:0);
+      rays.push(...p,...p,...color(power),2);
+      if(distance<24&&dot(end,end)<68)footprints.push(...end,...d,...color(power*exp(-.12*distance)),0);
+    }
+    for(let s=0;s<samples;s++){
+      const r=.0029*sqrt(-2*Math.log(1-(s+.15)/samples)),phi=s*2.399963;
+      const offset=add(add(aim,x,r*cos(phi)),y,r*sin(phi));
+      let d=turn(dir,-angle),p=add(turn(offset,-angle),d,-7),weight=1,lastFace=-1;
+      for(let bounce=0;bounce<20&&weight>.004;bounce++){
+        const outside=bounce===0;
+        let t=outside?0:1e6,far=1e6,hit=-1;
+        for(let i=0;i<planes.length;i++){
+          const f=planes[i],b=dot(f,d);
+          if(abs(b)<1e-10)continue;
+          const dist=(f[3]-dot(f,p))/b;
+          if(outside&&b<0&&dist>t||!outside&&b>0&&dist<t){t=dist;hit=i}
+          if(outside&&b>0)far=min(far,dist);
+        }
+        if(hit<0||t>far)break;
+        const n=planes[hit],q=add(p,d,t);
+        if(outside)emit(q,d.map(v=>-v),weight,true);
+        else{
+          const key=lastFace*planes.length+hit;
+          if(!inside.has(key))inside.set(key,{a:[0,0,0],b:[0,0,0],w:0});
+          const beam=inside.get(key);
+          beam.a=add(beam.a,p,weight);beam.b=add(beam.b,q,weight);beam.w+=weight;
+          weight*=exp(-t*absorption[c]);
+        }
+        const ci=clamp(abs(dot(n,d)),0,1),eta=outside?1/ior:ior;
+        const k=1-eta*eta*(1-ci*ci),ct=sqrt(max(0,k));
+        const R=k<=0?1:.5*(((eta*ci-ct)/(eta*ci+ct))**2+((ci-eta*ct)/(ci+eta*ct))**2);
+        const reflected=add(d,n,-2*dot(n,d));
+        const transmitted=add(d.map(v=>v*eta),n,(outside?-1:1)*(ct-eta*ci));
+        if(outside){emit(q,reflected,weight*R);d=transmitted;weight*=1-R}
+        else{if(k>0)emit(q,transmitted,weight*(1-R));d=reflected;weight*=R}
+        p=q;lastFace=hit;
+      }
+    }
+    // Merge adjacent samples sharing a facet pair for the volume integral only.
+    for(const {a,b,w} of [...inside.values()].sort((a,b)=>b.w-a.w).slice(0,8)){
+      const i=c*8+beamCount[c]++,v=add(b,a,-1);
+      beamA.set([...a.map(t=>t/w),w/samples],i*4);beamB.set([...norm(v),sqrt(dot(v,v))/w],i*4);
+    }
+  }
+  target(laserMap);if(footprints.length){gl.useProgram(spots.p);instances(footprints)}
+}
+let mirror,frame;
+const panel=$('panel'), pause=$('pause'), settings=$('settings');
+const state={};let repaint=true;
+function resetView(){Object.assign(state,{angle:.31,yaw:0,pitch:.21,distance:6.25,paused:false})}
+function sync(){
+  for(const k of ['speed','ambient','power']){
+    const x=$(k),v=+x.value;
+    $(k+'Val').value=k==='speed'?v.toFixed(1)+'×':v+'%';
+    x.style.setProperty('--pct',(v/x.max*100)+'%');
+  }
+  const hex=$('color').value;
+  $('hex').textContent=hex.toUpperCase();document.querySelector('.swatch i').style.background=hex;
+  $('spotOptions').inert=!$('spot').checked;
+  document.querySelector('.spectrum').classList.toggle('off',!$('lasers').checked);
+  state.light=hex.match(/\w\w/g).map(s=>(parseInt(s,16)/255)**2.2*($('spot').checked?+$('power').value/80:0));
+  state.ambient=+$('ambient').value/30;
+  state.speed=+$('speed').value;state.lasers=$('lasers').checked;
+  const stopped=state.paused||state.speed===0;
+  pause.setAttribute('aria-pressed',stopped);
+  pause.setAttribute('aria-label',stopped?'Resume rotation':'Pause rotation');
+  pause.title=pause.getAttribute('aria-label')+' (Space)';repaint=true;
+}
+function openPanel(open){panel.inert=!open;settings.setAttribute('aria-expanded',open);repaint=true}
+const small=matchMedia('(max-width: 800px), (max-height: 580px)');
+openPanel(!small.matches);small.onchange=()=>openPanel(!small.matches);
+resetView();sync();panel.oninput=sync;panel.onsubmit=e=>e.preventDefault();
+settings.onclick=()=>openPanel(panel.inert);
+$('reset').onclick=()=>{panel.reset();resetView();sync()};
+pause.onclick=()=>{
+  if(state.speed===0){$('speed').value=$('speed').defaultValue;state.paused=false}
+  else state.paused=!state.paused;
+  sync();
+};
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen();
+if(!document.fullscreenEnabled)$('full').hidden=true;
+document.onfullscreenchange=()=>{$('full').title=document.fullscreenElement?'Exit full screen (F)':'Full screen (F)';$('full').setAttribute('aria-label',$('full').title)};
+const focusY=-.255;
+function orbit(dx,dy,ratio=1){
+  state.distance=clamp(state.distance*ratio,3.35,13);
+  const minPitch=Math.asin((floorY+.065-focusY)/state.distance);
+  state.yaw-=dx*.006;state.pitch=clamp(state.pitch+dy*.005,minPitch,1.47);repaint=true;
+}
+const pointers=new Map();let start;
+function gesture(){
+  const [a,b]=pointers.values();
+  if(!a)return null;
+  return b?[(a[0]+b[0])/2,(a[1]+b[1])/2,max(1,Math.hypot(a[0]-b[0],a[1]-b[1]))]:[a[0],a[1],1];
+}
+canvas.onpointerdown=e=>{canvas.setPointerCapture(e.pointerId);pointers.set(e.pointerId,[e.clientX,e.clientY]);start=gesture()};
+canvas.onpointermove=e=>{if(!pointers.has(e.pointerId))return;pointers.set(e.pointerId,[e.clientX,e.clientY]);const p=gesture();orbit(p[0]-start[0],p[1]-start[1],start[2]/p[2]);start=p};
+canvas.onlostpointercapture=canvas.onpointercancel=e=>{pointers.delete(e.pointerId);start=gesture()};
+canvas.onwheel=e=>{e.preventDefault();orbit(0,0,exp(clamp(e.deltaY*(e.deltaMode ? .04 : .001),-.35,.35)))};
+window.onkeydown=e=>{
+  if(e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.key==='Escape'){openPanel(false);return}
+  if(e.target.matches('input')||e.key===' '&&e.target.matches('button'))return;
+  const action={' ':()=>pause.click(),r:()=>$('reset').click(),s:()=>settings.click(),f:()=>$('full').click(),ArrowLeft:()=>orbit(-12,0),ArrowRight:()=>orbit(12,0),ArrowUp:()=>orbit(0,12),ArrowDown:()=>orbit(0,-12),'+':()=>orbit(0,0,.92),'=':()=>orbit(0,0,.92),'-':()=>orbit(0,0,1.09)}[e.key];
+  if(action){e.preventDefault();action()}
+};
+let layout=panel.inert?0:1;
+function resize(){
+  const w=innerWidth,h=innerHeight, ratio=min(max(1.4,devicePixelRatio),2,sqrt((software?650000:2200000)/(w*h)));
+  canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+  mirror?.dispose();frame?.dispose();
+  frame=surface(canvas.width,canvas.height,true,true);
+  const m=software ? .22 : .36;
+  mirror=surface(Math.ceil(canvas.width*m),Math.ceil(canvas.height*m),true,true);repaint=true;
+}
+window.addEventListener('resize',resize);resize();
+function draw(){
+  const {yaw,pitch,distance,angle}=state;
+  traceLasers(angle,state.lasers);
+  const w=innerWidth,h=innerHeight,stacked=(w<=720&&h>=540)||(w<540&&h>=450);
+  const side=stacked?0:layout*min(284,w*.43);
+  const bottom=stacked?layout*panel.offsetHeight:0;
+  const focus=min((h-bottom)*.332,(w-side)*(stacked ? .365 : .304))*6.25;
+  const front=[-sin(yaw)*cos(pitch),-sin(pitch),-cos(yaw)*cos(pitch)];
+  const eye=add([0,focusY,0],front,-distance),right=[cos(yaw),0,-sin(yaw)],up=cross(right,front);
+  const a=cos(angle),b=sin(angle),matrix=[a,0,b,0,1,0,-b,0,a];
+  function use(shader,flip=false){
+    gl.useProgram(shader.p);const u=shader.uniform;
+    gl.uniform3fv(u('eye'),flip?[eye[0],2*floorY-eye[1],eye[2]]:eye);
+    gl.uniform3fv(u('right'),right);
+    gl.uniform3fv(u('up'),flip?[up[0],-up[1],up[2]]:up);
+    gl.uniform3fv(u('forward'),flip?[front[0],-front[1],front[2]]:front);
+    gl.uniform2f(u('shift'),-side*(w<950?1:.86)/w,.128+bottom/h*(h<680 ? .65 : .84));
+    gl.uniform2f(u('scale'),focus*2/w,focus*2/h);
+    gl.uniformMatrix3fv(u('spin'),false,matrix);
+    gl.uniform1f(u('ambient'),state.ambient);gl.uniform3fv(u('light'),state.light);
+    sampler(u,'caustics',flux.tex,0);sampler(u,'laserMap',laserMap.tex,2);
+    return u;
+  }
+  function diamond(flip){
+    const u=use(gem,flip);gl.uniform1i(u('bounces'),flip?6:13);
+    gl.uniform1iv(u('beamCount[0]'),beamCount);gl.uniform4fv(u('beamA[0]'),beamA);gl.uniform4fv(u('beamB[0]'),beamB);
+    gl.enable(gl.DEPTH_TEST);gl.enable(gl.CULL_FACE);gl.cullFace(flip?gl.FRONT:gl.BACK);
+    gl.bindVertexArray(meshVA);gl.drawArrays(gl.TRIANGLES,0,mesh.length/10);gl.bindVertexArray(null);gl.disable(gl.CULL_FACE);
+    if(rays.length){
+      const a=use(air,flip),s=flip?mirror:frame;
+      gl.uniform2f(a('viewSize'),s.w,s.h);instances(rays);
+    }
+    gl.disable(gl.DEPTH_TEST);
+  }
+  target(mirror);diamond(true);
+  target(frame);const u=use(room);sampler(u,'mirrorMap',mirror.tex,1);gl.generateMipmap(gl.TEXTURE_2D);
+  gl.drawArrays(gl.TRIANGLES,0,3);diamond(false);
+  target(null);gl.useProgram(finish.p);sampler(finish.uniform,'image',frame.tex,0);gl.generateMipmap(gl.TEXTURE_2D);gl.drawArrays(gl.TRIANGLES,0,3);
+}
+let last=0;
+function tick(now){
+  const dt=last===0||now-last>500?0:(now-last)/1000;last=now;
+  if(!state.paused&&state.speed){state.angle=(state.angle+.205*state.speed*dt)%(2*PI);repaint=true}
+  const delta=(panel.inert?0:1)-layout;
+  if(delta){layout+=abs(delta)<.002?delta:delta*(1-exp(-18*dt));repaint=true}
+  if(repaint){draw();repaint=false}
+  requestAnimationFrame(tick);
+}
+requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>

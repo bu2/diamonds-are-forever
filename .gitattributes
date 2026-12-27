@@ -1,0 +1,4 @@
+# Keep the submitted HTML byte-for-byte, including line endings.
+*.html -text
+# The standalone viewers contain large, single-line base64 payloads.
+public-sessions/*/*.html binary

@@ -1,0 +1,996 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+<title>Ray-Trace Diamond</title>
+<style>
+  :root{
+    --bg:#05070c; --panel:rgba(14,18,26,0.86); --line:rgba(255,255,255,0.09);
+    --txt:#dfe6f1; --dim:#8b97a8; --accent:#63c6ff; --warn:#ff5d5d;
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+    font:13px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    overflow:hidden;-webkit-font-smoothing:antialiased;}
+  #gl{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;}
+  #gl:active{cursor:grabbing;}
+
+  /* Top bar */
+  #topbar{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;
+    align-items:flex-start;pointer-events:none;z-index:10;}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;
+    backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+    box-shadow:0 8px 30px rgba(0,0,0,0.5);pointer-events:auto;}
+  #title{padding:10px 14px;display:flex;gap:12px;align-items:center;}
+  #title h1{font-size:13px;margin:0;font-weight:600;letter-spacing:.02em;}
+  #title .sub{font-size:11px;color:var(--dim);}
+  .btns{display:flex;gap:6px;padding:8px;}
+  button{font:inherit;color:var(--txt);background:rgba(255,255,255,0.04);
+    border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;
+    transition:background .15s,border-color .15s;display:inline-flex;gap:6px;align-items:center;}
+  button:hover{background:rgba(255,255,255,0.09);border-color:rgba(255,255,255,0.2);}
+  button.on{background:rgba(99,198,255,0.16);border-color:rgba(99,198,255,0.5);color:#eaf6ff;}
+
+  /* Settings panel */
+  #panel{position:fixed;top:10px;right:10px;width:288px;max-height:calc(100% - 20px);
+    overflow:auto;padding:12px;z-index:11;}
+  #panel.collapsed{display:none;}
+  .sect{margin-bottom:14px;}
+  .sect h2{font-size:11px;text-transform:uppercase;letter-spacing:.09em;color:var(--dim);
+    margin:0 0 8px;font-weight:600;}
+  .row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:8px 0;}
+  .row label{font-size:12px;color:var(--txt);flex:0 0 auto;}
+  .row .val{font-size:11px;color:var(--dim);min-width:34px;text-align:right;font-variant-numeric:tabular-nums;}
+  input[type=range]{-webkit-appearance:none;appearance:none;height:4px;border-radius:3px;
+    background:rgba(255,255,255,0.14);outline:none;flex:1;}
+  input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;
+    background:var(--accent);cursor:pointer;border:2px solid #0a0e14;}
+  input[type=range]::-moz-range-thumb{width:14px;height:14px;border-radius:50%;background:var(--accent);
+    cursor:pointer;border:2px solid #0a0e14;}
+  .sw{position:relative;width:38px;height:20px;flex:0 0 auto;}
+  .sw input{opacity:0;width:100%;height:100%;margin:0;cursor:pointer;}
+  .sw .tr{position:absolute;inset:0;background:rgba(255,255,255,0.14);border-radius:20px;transition:.15s;}
+  .sw input:checked + .tr{background:var(--accent);}
+  .sw .kn{position:absolute;top:2px;left:2px;width:16px;height:16px;border-radius:50%;background:#fff;
+    transition:.15s;box-shadow:0 1px 3px rgba(0,0,0,.5);}
+  .sw input:checked + .tr .kn{transform:translateX(18px);}
+  input[type=color]{width:30px;height:22px;padding:0;border:1px solid var(--line);border-radius:6px;
+    background:none;cursor:pointer;vertical-align:middle;}
+  .hint{font-size:10.5px;color:var(--dim);margin-top:4px;line-height:1.5;}
+  #fps{position:fixed;left:10px;bottom:10px;font-size:11px;color:var(--dim);z-index:10;
+    background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:4px 8px;
+    font-variant-numeric:tabular-nums;backdrop-filter:blur(8px);}
+  .divider{height:1px;background:var(--line);margin:12px 0;}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+  select{font:inherit;font-size:12px;background:rgba(255,255,255,0.05);color:var(--txt);
+    border:1px solid var(--line);border-radius:6px;padding:4px 6px;}
+  a{color:var(--accent);text-decoration:none;}
+  @media (max-width:520px){
+    #panel{left:10px;right:10px;top:auto;bottom:10px;width:auto;max-height:62%;}
+    #title .sub{display:none;}
+    .btns{flex-wrap:wrap;}
+  }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="topbar">
+  <div class="card" id="title">
+    <div>
+      <h1>Ray-Traced Diamond</h1>
+      <div class="sub">Brilliant cut &middot; Fresnel &middot; TIR &middot; dispersion</div>
+    </div>
+  </div>
+  <div class="card btns">
+    <button id="bPause" title="Pause / resume (space)">&#10073;&#10073; Pause</button>
+    <button id="bReset" title="Reset camera &amp; settings (R)">&#8634; Reset</button>
+    <button id="bGear" class="on" title="Settings">&#9881;</button>
+  </div>
+</div>
+
+<div id="panel" class="card">
+  <div class="sect">
+    <h2>Motion</h2>
+    <div class="row"><label>Spin speed</label><input type="range" id="spin" min="0" max="3" step="0.01" value="0.4"><span class="val" id="spinV">0.40</span></div>
+    <div class="hint">Orbit: drag &middot; Zoom: wheel / pinch &middot; Pause: space</div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="sect">
+    <h2>Ambient</h2>
+    <div class="row"><label>Level</label><input type="range" id="ambient" min="0" max="1" step="0.005" value="0.12"><span class="val" id="ambientV">0.12</span></div>
+    <div class="hint">At 0 the scene is true dark &mdash; only traced light survives.</div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="sect">
+    <h2>Top Spotlight</h2>
+    <div class="row"><label>Enable</label>
+      <span class="sw"><input type="checkbox" id="spotOn" checked><span class="tr"><span class="kn"></span></span></span></div>
+    <div class="row"><label>Color</label><input type="color" id="spotColor" value="#ffffff"></div>
+    <div class="row"><label>Power</label><input type="range" id="spotPow" min="0" max="16" step="0.1" value="9.0"><span class="val" id="spotPowV">9.0</span></div>
+    <div class="row"><label>Spread</label><input type="range" id="spotSpread" min="0.05" max="0.9" step="0.01" value="0.40"><span class="val" id="spotSpreadV">0.40</span></div>
+    <div class="row"><label>Height</label><input type="range" id="spotH" min="1.5" max="6" step="0.1" value="3.0"><span class="val" id="spotHV">3.0</span></div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="sect">
+    <h2>Lasers</h2>
+    <div class="row"><label>Enable RGB beams</label>
+      <span class="sw"><input type="checkbox" id="laserOn" checked><span class="tr"><span class="kn"></span></span></span></div>
+    <div class="hint">Fixed red / green / blue monochromatic beams with finite footprints. Floor spots come from traced beam&ndash;floor exits.</div>
+    <div class="row"><label>Beam radius</label><input type="range" id="lazRad" min="0.01" max="0.25" step="0.005" value="0.05"><span class="val" id="lazRadV">0.05</span></div>
+    <div class="row"><label>Beam intensity</label><input type="range" id="lazPow" min="0" max="6" step="0.1" value="2.2"><span class="val" id="lazPowV">2.2</span></div>
+  </div>
+
+  <div class="divider"></div>
+  <div class="sect">
+    <h2>Optics</h2>
+    <div class="row"><label>Dispersion</label><input type="range" id="disp" min="0" max="1" step="0.01" value="0.55"><span class="val" id="dispV">0.55</span></div>
+    <div class="row"><label>Beer absorb</label><input type="range" id="beer" min="0" max="0.6" step="0.005" value="0.08"><span class="val" id="beerV">0.08</span></div>
+    <div class="row"><label>IOR base</label><input type="range" id="ior" min="1.5" max="2.8" step="0.01" value="2.42"><span class="val" id="iorV">2.42</span></div>
+    <div class="row"><label>Reflections</label>
+      <select id="bounces">
+        <option value="1">1</option>
+        <option value="2">2</option>
+        <option value="3" selected>3</option>
+        <option value="4">4</option>
+      </select></div>
+    <div class="row"><label>Quality</label>
+      <select id="quality">
+        <option value="0.35">Low</option>
+        <option value="0.5">Med</option>
+        <option value="0.75" selected>High</option>
+        <option value="1.0">Native</option>
+      </select></div>
+    <div class="hint">Dispersion splits the RGB IOR for visible chromatic fringing. Beer attenuates light travelling inside the solid.</div>
+  </div>
+</div>
+
+<div id="fps">-- fps</div>
+
+<script>
+"use strict";
+// =============================================================
+//  Ray-traced brilliant-cut diamond (WebGL2)
+// =============================================================
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2', {antialias:false, alpha:false, powerPreference:'high-performance'});
+if(!gl){ document.body.innerHTML = '<p style="padding:2em">WebGL2 not supported in this browser.</p>'; throw new Error('no webgl2'); }
+
+// ---------- Diamond geometry (brilliant cut, 8-fold symmetric) ----------
+// Rings: table(T8), upper-girdle(UG8, phase +22.5deg), girdle(G8), culet(C).
+// Convex profile: widest at girdle, tapering to table (crown) and culet (pavilion).
+const D2R = Math.PI/180;
+function ring(n, r, y, phaseDeg){
+  const out=[];
+  for(let k=0;k<n;k++){
+    const a=(k*360/n + phaseDeg)*D2R;
+    out.push([Math.cos(a)*r, y, Math.sin(a)*r]);
+  }
+  return out;
+}
+function buildDiamond(){
+  const SC=1.5;
+  // Brilliant-cut profile as a stack of ring tubes (a monotone-radius bicone) plus a
+  // flat table cap and a culet point -> guaranteed closed & convex.  Alternating rings
+  // are phase-shifted by 22.5deg so crown/pavilion facets interlock like a real cut.
+  //  T  table        r=0.53 y= 0.30   phase 0
+  //  C  crown-mid    r=0.80 y= 0.10   phase 22.5  (interlocking kite/star facets)
+  //  G  girdle       r=1.00 y= 0.00   phase 0     (widest)
+  //  P  pavilion-mid r=0.40 y=-0.55   phase 22.5  (interlocking)
+  //  C  culet        point  y=-0.90
+  const rings = [
+    ring(8, 0.53*SC,  0.30*SC, 0),
+    ring(8, 0.80*SC,  0.10*SC, 22.5),
+    ring(8, 1.00*SC,  0.00,    0),
+    ring(8, 0.40*SC, -0.55*SC, 22.5),
+  ];
+  const culet = [0,-0.90*SC,0];
+  const V = [];
+  const ringBase = [];
+  for(const r of rings){ ringBase.push(V.length); for(const v of r) V.push(v); }
+  V.push(culet); const culetIdx = V.length-1;
+  const m8 = k=>(k+8)%8;
+  const ti = [];
+  // table cap (octagon fan)
+  for(let k=1;k<7;k++) ti.push([ringBase[0], ringBase[0]+k, ringBase[0]+m8(k+1)]);
+  // tube between consecutive rings
+  const tube = (ra, rb, baseA, baseB)=>{
+    for(let k=0;k<8;k++){
+      ti.push([baseA+k, baseA+m8(k+1), baseB+m8(k+1)]);
+      ti.push([baseA+k, baseB+m8(k+1), baseB+k]);
+    }
+  };
+  tube(rings[0], rings[1], ringBase[0], ringBase[1]); // crown upper
+  tube(rings[1], rings[2], ringBase[1], ringBase[2]); // crown lower
+  tube(rings[2], rings[3], ringBase[2], ringBase[3]); // pavilion upper
+  for(let k=0;k<8;k++) ti.push([ringBase[3]+k, ringBase[3]+m8(k+1), culetIdx]); // pavilion to culet
+  // Build triangles with outward-facing normals.
+  const tris=[];
+  const cx=0, cy=-0.25, cz=0;
+  for(const [a,b,c] of ti){
+    const A=V[a]; let B=V[b]; let Cv=V[c];
+    const ux=B[0]-A[0],uy=B[1]-A[1],uz=B[2]-A[2];
+    const vx=Cv[0]-A[0],vy=Cv[1]-A[1],vz=Cv[2]-A[2];
+    let nx=uy*vz-uz*vy, ny=uz*vx-ux*vz, nz=ux*vy-uy*vx;
+    const fl=Math.hypot(nx,ny,nz)||1; nx/=fl; ny/=fl; nz/=fl;
+    const mx=(A[0]+B[0]+Cv[0])/3-cx, my=(A[1]+B[1]+Cv[1])/3-cy, mz=(A[2]+B[2]+Cv[2])/3-cz;
+    if(nx*mx+ny*my+nz*mz<0){ [B,Cv]=[Cv,B]; nx=-nx; ny=-ny; nz=-nz; }
+    tris.push({a:A,b:B,c:Cv,n:[nx,ny,nz]});
+  }
+  return {tris, V};
+}
+const D = buildDiamond();
+const NTRIS = D.tris.length;
+console.log('diamond triangles:', NTRIS);
+
+// ---- vector helpers (CPU mirror of the shader for the caustic trace) ----
+const sub=(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]];
+const add=(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]];
+const scl=(a,s)=>[a[0]*s,a[1]*s,a[2]*s];
+const dot=(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2];
+const crs=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const len=a=>Math.hypot(a[0],a[1],a[2]);
+const nrm=a=>{const l=len(a)||1;return [a[0]/l,a[1]/l,a[2]/l];};
+
+// nearest diamond facet hit (Moller-Trumbore)
+function triHit(ro, rd, tris, tmax){
+  // slab method (convex solid, winding-independent)
+  let tNear=-1e9, tFar=tmax, nEnter=null, nExit=null;
+  for(const tri of tris){
+    const n=tri.n;
+    const d=dot(n, tri.a);
+    const denom=dot(n, rd);
+    const dist=d - dot(n, ro);
+    if(Math.abs(denom)<1e-7){
+      if(dist<0) continue;
+      return null;
+    }
+    const t=dist/denom;
+    if(denom<0){ if(t>tNear){ tNear=t; nEnter=n; } }
+    else { if(t<tFar){ tFar=t; nExit=n; } }
+    if(tNear>tFar) return null;
+  }
+  let tHit, N;
+  if(tNear>1e-4){ tHit=tNear; N=nEnter; }
+  else if(tFar>1e-4){ tHit=tFar; N=nExit; }
+  else return null;
+  if(tHit>tmax) return null;
+  return {t:tHit, N, P:add(ro, scl(rd, tHit))};
+}
+
+// Trace the spot's central ray through the diamond to the floor => caustic center.
+function causticPoint(spin, spotH, spotZ, ior, floorY){
+  const c=Math.cos(spin), s=Math.sin(spin);
+  const R=v=>[v[0]*c-v[2]*s, v[1], v[0]*s+v[2]*c];
+  const tris=D.tris.map(t=>({a:R(t.a),b:R(t.b),c:R(t.c),n:R(t.n)}));
+  let o=[0,spotH,spotZ];
+  let rd=nrm(sub([0,-0.35,0],o));      // aim at the gem centre
+  let hit=triHit(o, rd, tris, 1e9);
+  if(!hit) return [0, floorY, 0];
+  // entry refraction
+  let N=hit.N.slice(), P=hit.P.slice();
+  let nd=dot(rd,N); let entering=nd<0; if(entering) N=scl(N,-1); nd=Math.abs(nd);
+  const refr=(I,Nf,eta)=>{ const cosi=-dot(I,Nf); const s2=1-eta*eta*(1-cosi*cosi); if(s2<0)return null; const ct=eta*cosi+Math.sqrt(s2); return nrm(add(scl(I,eta),scl(Nf,eta-cosi))); };
+  const dT=refr(rd,N,1/ior);
+  if(!dT) return [0,floorY,0];
+  // exit
+  let o2=add(P,scl(rd,-1e-4));
+  let hit2=triHit(o2, dT, tris, 1e9);
+  if(!hit2) return [0,floorY,0];
+  let N2=hit2.N.slice(), P2=hit2.P.slice();
+  let nd2=dot(dT,N2); let ent2=nd2<0; if(ent2) N2=scl(N2,-1); nd2=Math.abs(nd2);
+  const outDir=refr(dT,N2,ior);
+  let dir = outDir || nrm(crs(dT,N2));   // TIR => reflect
+  // floor intersection
+  if(dir[1]>-1e-4) return [0,floorY,0];
+  const t=(floorY-P2[1])/dir[1];
+  if(t<0) return [0,floorY,0];
+  return [P2[0]+dir[0]*t, floorY, P2[2]+dir[2]*t];
+}
+
+// ---------- Shaders ----------
+const VERT = `#version 300 es
+precision highp float;
+const vec2 verts[3]=vec2[3](vec2(-1.,-1.),vec2(3.,-1.),vec2(-1.,3.));
+out vec2 vNdc;
+void main(){ vNdc=verts[gl_VertexID]; gl_Position=vec4(verts[gl_VertexID],0.,1.); }`;
+
+const FRAG = `#version 300 es
+precision highp float;
+in vec2 vNdc; out vec4 frag;
+
+uniform vec2  uRes;
+uniform float uTime;
+uniform float uSpin;          // accumulated yaw (rad)
+uniform float uFovTan;
+
+// camera
+uniform vec3  uCamPos;
+uniform vec3  uCamRight;
+uniform vec3  uCamUp;
+uniform vec3  uCamFwd;
+
+// geometry (local space, rotated by uSpin about Y in shader)
+#define NTRIS ${NTRIS}
+// geometry: per-facet outward plane (convex polytope). xyz = normal, w = plane const d=n.a
+uniform vec4  uP[NTRIS];
+uniform float uGemR;          // bounding radius (cull)
+uniform float uGemCY;         // bounding center y
+uniform float uGemHR;         // bounding half-height (|y-cy|)
+
+// material
+uniform float uIorR, uIorG, uIorB;
+uniform float uAbsorbR, uAbsorbG, uAbsorbB;   // Beer per-unit-length
+uniform int   uBounces;
+
+// scene
+uniform float uFloorY;
+uniform float uAmbient;
+uniform float uSpotOn;
+uniform vec3  uSpotPos;
+uniform vec3  uSpotCol;
+uniform float uSpotPow;
+uniform float uSpotSpread;
+uniform vec3  uCaustic;      // floor point where the spot's central ray exits the diamond
+uniform vec3  uFloorCol;
+
+// lasers
+uniform float uLaserOn;
+uniform float uLazRad;
+uniform float uLazPow;
+uniform vec3  uLazO[3];   // origins
+uniform vec3  uLazD[3];   // directions (normalized)
+uniform float uLazLen[3];
+uniform vec3  uLazC[3];   // colors
+uniform float uDebug;
+
+const float PI=3.14159265;
+const float EPS=0.0009;
+
+// rotate about Y (unused helper kept for reference)
+mat3 rotY(float a){ float c=cos(a),s=sin(a); return mat3(c,0.0,-s, 0.0,1.0,0.0, s,0.0,c); }
+
+// nearest diamond facet hit. Returns t (>0) or 0 if miss. Sets N (outward) and P.
+float hitDiamond(vec3 ro, vec3 rd, out vec3 N, out vec3 P, float tmax){
+  N=vec3(0.0,1.0,0.0); P=vec3(0.0);
+  // bounding-sphere cull (loose sphere around gem centroid)
+  vec3 oc=ro-vec3(0.0,uGemCY,0.0);
+  float rr=uGemR;
+  float b=dot(oc,rd);
+  float cc=dot(oc,oc)-rr*rr;
+  float h=b*b-cc;
+  if(h<0.0) return 0.0;
+  float tEntry=-b-sqrt(h);
+  if(tEntry>tmax) return 0.0;
+  // slab method over all facets (winding-independent, works for a convex solid)
+  N=vec3(0.0,1.0,0.0); P=vec3(0.0);
+  float tNear=-1e9, tFar=tmax;
+  vec3 nEnter=vec3(0.0,1.0,0.0), nExit=vec3(0.0,1.0,0.0);
+  for(int i=0;i<NTRIS;i++){
+    vec3 n=uP[i].xyz;
+    float d=uP[i].w;
+    float denom=dot(n,rd);
+    float dist=d-dot(n,ro);   // >0 => ro is outside this slab
+    if(abs(denom)<1e-7){
+      if(dist<0.0) continue;    // inside this slab, ray parallel -> stay
+      return 0.0;                // outside, parallel -> never enters
+    }
+    float t=dist/denom;
+    if(denom<0.0){            // entering this slab
+      if(t>tNear){ tNear=t; nEnter=n; }
+    } else {                    // exiting this slab
+      if(t<tFar){ tFar=t; nExit=n; }
+    }
+    if(tNear>tFar) return 0.0;
+  }
+  float tHit;
+  vec3 hitN;
+  if(tNear>EPS){ tHit=tNear; hitN=nEnter; }      // ro outside: entry
+  else if(tFar>EPS){ tHit=tFar; hitN=nExit; }     // ro inside: exit
+  else return 0.0;
+  if(tHit>tmax) return 0.0;
+  N=hitN; P=ro+rd*tHit;
+  return tHit;
+}
+
+// Exact unpolarized Fresnel at a dielectric interface (Fresnel-Snell).
+// eta = n_from / n_to, cosI = cosine of the incidence angle.
+float fresnel(float cosI, float eta){
+  float cosT2 = 1.0 - eta*eta*(1.0 - cosI*cosI);
+  if(cosT2 < 0.0) return 1.0;              // total internal reflection
+  float cosT = sqrt(cosT2);
+  float r0 = (eta*cosI - cosT)/(eta*cosI + cosT);   // s-polarization
+  float r1 = (cosI - eta*cosT)/(cosI + eta*cosT);   // p-polarization
+  return 0.5*(r0*r0 + r1*r1);
+}
+
+// spot light contribution (a small bright emitter disc in the environment)
+vec3 spotEnv(vec3 ro, vec3 rd){
+  if(uSpotOn < 0.5) return vec3(0.0);
+  vec3 L=uSpotPos-ro;
+  float d=length(L);
+  if(d<0.05) return vec3(0.0);
+  vec3 Ln=L/d;
+  float cosA=dot(rd,Ln);
+  if(cosA<0.0) return vec3(0.0);
+  float angR=sqrt(max(0.0,1.0-cosA*cosA));
+  float cone=uSpotSpread;
+  float disc=smoothstep(cone, cone*0.5, angR);
+  float atten=uSpotPow/(1.0+0.10*d*d);
+  return uSpotCol*atten*disc*1.4;
+}
+
+// forward decl (defined below)
+float spotShadow(vec3 p);
+
+// Caustic: the spot light focused through the diamond. uCaustic is the floor point
+// where the spot's central ray exits the diamond (computed on the CPU each frame
+// and rotated with the gem). We render a soft disc there so the diamond throws a
+// clean focused caustic onto the floor -- a ground effect from a traced ray exit.
+float caustic(vec3 p, int comp){
+  if(uSpotOn<0.5) return 0.0;
+  vec2 c=p.xz-uCaustic.xz;
+  float cd=length(c);
+  float R=max(0.12, uSpotSpread*1.2);
+  float disc=exp(-(cd*cd)/(R*R));
+  // emphasize where the diamond actually blocks the spot (inside its shadow)
+  float sh=1.0-spotShadow(p);
+  float bright=uSpotCol[comp]*uSpotPow*disc*(0.12+0.88*sh)*0.8;
+  return bright;
+}
+
+// diamond shadow: is the spot blocked by the solid?
+float spotShadow(vec3 p){
+  if(uSpotOn < 0.5) return 1.0;
+  vec3 L=uSpotPos;
+  vec3 rd=L-p;
+  float len=length(rd); rd/=len;
+  // cull: only points near the gem in xz can be shadowed
+  vec2 c=p.xz;
+  if(dot(c,c) > (uGemR+0.3)*(uGemR+0.3)) return 1.0;
+  vec3 N,P;
+  if(hitDiamond(p+rd*EPS, rd, N, P, len) > 0.0) return 0.0;
+  return 1.0;
+}
+
+// floor shading at point p, view dir v (toward camera)
+float floorShade(vec3 p, vec3 v, int comp){
+  vec3 N=vec3(0.0,1.0,0.0);
+  vec3 col=uFloorCol*uAmbient;
+  // spot diffuse + specular
+  float sh=spotShadow(p);
+  if(uSpotOn>0.5){
+    vec3 L=uSpotPos-p;
+    float d=length(L); vec3 Ln=L/d;
+    float ndl=max(dot(N,Ln),0.0);
+    float atten=uSpotPow/(1.0+0.10*d*d);
+    // cone
+    vec3 toTarget=normalize(vec3(0.0,uGemCY,0.0)-uSpotPos);
+    float coneDot=max(dot(Ln,toTarget),0.0);
+    float cone=smoothstep(uSpotSpread*0.3, uSpotSpread, sqrt(max(0.0,1.0-coneDot*coneDot)));
+    col += uSpotCol*atten*ndl*cone*sh*uFloorCol;
+    vec3 H=normalize(Ln+v);
+    float spec=pow(max(dot(N,H),0.0),140.0);
+    col += uSpotCol*atten*cone*sh*spec*0.6;
+  }
+  // laser floor spots (finite footprint): beam -> floor exit
+  if(uLaserOn>0.5){
+    for(int i=0;i<3;i++){
+      vec3 o=uLazO[i], d=uLazD[i];
+      if(d.y>0.0001) continue;
+      float t=(uFloorY-o.y)/d.y;
+      if(t<0.0 || t>uLazLen[i]) continue;
+      vec3 hit=o+d*t;
+      float r2=dot(p.xz-hit.xz, p.xz-hit.xz);
+      float g=exp(-r2/(uLazRad*uLazRad*4.0));
+      col += uLazC[i]*g*uLazPow*1.4;
+    }
+  }
+  // caustic: spot light focused through the diamond onto the floor
+  col += vec3(caustic(p,comp)) ;
+  // ambient sky bounce (subtle)
+  col += uFloorCol*uAmbient*0.4;
+  return col[comp];
+}
+
+// laser beam volumetric glow (finite beam footprints in the air)
+vec3 beamGlow(vec3 ro, vec3 rd){
+  vec3 col=vec3(0.0);
+  if(uLaserOn<0.5) return col;
+  for(int i=0;i<3;i++){
+    vec3 o=uLazO[i], dir=uLazD[i];
+    float len=uLazLen[i];
+    // closest distance between camera ray and the laser segment
+    vec3 w0=ro-o;
+    float a=dot(dir,dir);
+    float b=dot(dir,w0);
+    // project segment param (robust two-direction clamp)
+    float s = -dot(w0,dir)/a;            // t along segment
+    s=clamp(s,0.0,len);
+    vec3 c1=o+dir*s;
+    float t=dot(w0-c1,rd)/dot(rd,rd);    // t along camera ray
+    t=max(t,0.0);
+    vec3 c2=ro+rd*t;
+    float dist=distance(c1,c2);
+    // soft finite beam cross-section
+    float rad=uLazRad;
+    float core=exp(-(dist*dist)/(rad*rad));
+    float halo=0.15*exp(-(dist*dist)/(rad*rad*6.0));
+    // Beer-ish attenuation along beam length
+    float att=exp(-uAbsorbG*s*3.0);
+    col += uLazC[i]*(core+halo)*uLazPow*att;
+  }
+  return col;
+}
+
+// background environment: overhead light gradient + the spot disc, so the diamond
+// has something to refract/reflect (sparkle). Driven by ambient for dark mode.
+float bg(vec3 rd, int comp){
+  float up=rd.y*0.5+0.5;
+  // overhead light: brighter toward the top (a soft studio ceiling)
+  float sky=pow(max(0.0,rd.y),1.5);
+  vec3 grad=vec3(0.015,0.02,0.03) + vec3(0.12,0.14,0.18)*sky;
+  vec3 c=grad*(0.3+0.7*uAmbient);
+  c += spotEnv(vec3(0.0,uGemCY,0.0), rd)*1.5;
+  // faint laser halo in the air toward the camera
+  c += beamGlow(vec3(0.0,uGemCY,0.0), rd)*0.35;
+  return c[comp];
+}
+
+// Single-bounce environment sample for a reflected/transmitted ray (non-recursive).
+// One ray vs floor/diamond/background: floor gets shaded, a diamond hit adds one
+// more dielectric bounce into the background, otherwise we hit the environment.
+float envSample(vec3 o, vec3 d, float ior, int comp){
+  vec3 N,P;
+  float tD = hitDiamond(o, d, N, P, 1e9);
+  float tf=1e9; vec3 fp=vec3(0.0);
+  if(d.y < -1e-4){
+    float t=(uFloorY-o.y)/d.y;
+    if(t>0.001){ tf=t; fp=o+d*t; }
+  }
+  bool dn = (tD>0.0) && (tD < tf || tf>1e8);
+  if(!dn){
+    if(tf<1e8) return floorShade(fp, normalize(uCamPos-fp), comp);
+    return bg(d, comp);
+  }
+  // diamond hit: one dielectric bounce then to background
+  vec3 dN=normalize(d);
+  float ndotl=dot(dN,N);
+  bool entering = ndotl<0.0;
+  if(entering) N=-N;
+  ndotl=abs(ndotl);
+  float eta = entering ? (1.0/ior) : ior;
+  float F=fresnel(ndotl, eta);
+  vec3 dR=reflect(dN, N);
+  float sinT2 = eta*sqrt(max(0.0,1.0-ndotl*ndotl));
+  if(sinT2>1.0) return F*bg(dR, comp);           // TIR
+  vec3 dT=refract(dN, N, eta);
+  return F*bg(dR, comp) + (1.0-F)*bg(dT, comp);
+}
+
+// Iterative dielectric walk for one wavelength channel (GLSL has no recursion).
+// comp: 0=R,1=G,2=B. Each channel uses its own IOR -> chromatic dispersion.
+// Walks a single dominant path through the solid, adding a one-bounce reflected
+// environment sample at every interface (captures Fresnel, TIR, dispersion, Beer).
+float channel(vec3 ro, vec3 rd, float ior, float absorb, int comp, int bounces){
+  vec3 o=ro, d=normalize(rd);
+  float w=1.0;             // throughput
+  float total=0.0;
+  vec3 N,P;
+  for(int b=0; b<=bounces; b++){
+    float tD = hitDiamond(o, d, N, P, 1e9);
+    float tf=1e9; vec3 fp=vec3(0.0);
+    if(d.y < -1e-4){
+      float t=(uFloorY-o.y)/d.y;
+      if(t>0.001){ tf=t; fp=o+d*t; }
+    }
+    bool dn = (tD>0.0) && (tD < tf || tf>1e8);
+    if(!dn){
+      // terminate at floor or background
+      if(tf<1e8) total += w * floorShade(fp, normalize(uCamPos-fp), comp);
+      else total += w * bg(d, comp);
+      break;
+    }
+    // ---- dielectric interface ----
+    vec3 dN=normalize(d);
+    float ndotl=dot(dN,N);
+    bool entering = ndotl<0.0;
+    if(entering) N=-N;
+    ndotl=abs(ndotl);
+    float eta = entering ? (1.0/ior) : ior;
+    float F=fresnel(ndotl, eta);
+    vec3 dR=reflect(dN, N);
+    // reflected branch: one bounce into the environment
+    total += w * F * envSample(P + N*EPS, dR, ior, comp);
+    float sinT2 = eta*sqrt(max(0.0,1.0-ndotl*ndotl));
+    if(sinT2>1.0){
+      // total internal reflection: keep bouncing inside
+      o = P + N*EPS; d = dR;
+      continue;
+    }
+    // transmission: continue through the refracted ray
+    vec3 dT=refract(dN, N, eta);
+    if(!entering) w *= exp(-absorb * tD);   // Beer-Lambert over the glass segment
+    w *= (1.0 - F);
+    if(w < 0.002){
+      // kill the path, send the remainder to background
+      total += w * bg(dT, comp);
+      break;
+    }
+    o = P - d*EPS; d = dT;
+  }
+  return total;
+}
+
+// flat-shade debug: nearest surface, Lambert + rim, no optics
+float flatShade(vec3 ro, vec3 rd, int comp){
+  vec3 N,P;
+  float tD = hitDiamond(ro, rd, N, P, 1e9);
+  float tf=1e9; vec3 fp=vec3(0.0);
+  if(rd.y < -1e-4){ float t=(uFloorY-ro.y)/rd.y; if(t>0.001){ tf=t; fp=ro+rd*t; } }
+  vec3 col=vec3(0.02);
+  if(tD>0.0 && tD<tf){
+    col = vec3(0.55,0.75,1.0);
+  } else if(tf<1e8){
+    col = vec3(0.12,0.13,0.15);
+  }
+  return col[comp];
+}
+
+vec3 trace(vec3 ro, vec3 rd){
+  if(uDebug>0.5){
+    vec3 c;
+    c.r=flatShade(ro,rd,0); c.g=flatShade(ro,rd,1); c.b=flatShade(ro,rd,2);
+    return c;
+  }
+  vec3 c;
+  c.r=channel(ro,rd,uIorR,uAbsorbR,0,uBounces);
+  c.g=channel(ro,rd,uIorG,uAbsorbG,1,uBounces);
+  c.b=channel(ro,rd,uIorB,uAbsorbB,2,uBounces);
+  // add beam glow onto the primary camera ray path
+  c += beamGlow(ro, rd);
+  return c;
+}
+
+// tone map + gamma
+vec3 aces(vec3 x){
+  const float a=2.51,b=0.03,c=2.43,d=0.59,e=0.14;
+  return clamp((x*(a*x+b))/(x*(c*x+d)+e),0.0,1.0);
+}
+
+void main(){
+  vec2 uv=vNdc;                     // NDC, -1..1
+  float aspect=uRes.x/uRes.y;
+  vec3 rd=normalize(uCamFwd + (uv.x*aspect)*uFovTan*uCamRight + uv.y*uFovTan*uCamUp);
+  vec3 ro=uCamPos;
+  vec3 col=trace(ro,rd);
+
+  col=aces(clamp(col,0.0,8.0));
+  col=pow(col, vec3(1.0/2.2));
+  // subtle vignette
+  float vig=smoothstep(1.3,0.35,length(uv));
+  col*=mix(0.75,1.0,vig);
+  frag=vec4(col,1.0);
+}
+`;
+
+// ---- compile program ----
+function makeShader(type, src){
+  const s=gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if(!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    console.error(gl.getShaderInfoLog(s), src);
+    throw new Error('shader compile failed');
+  }
+  return s;
+}
+function makeProgram(vs, fs){
+  const p=gl.createProgram();
+  gl.attachShader(p, makeShader(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, makeShader(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if(!gl.getProgramParameter(p, gl.LINK_STATUS)){
+    console.error(gl.getProgramInfoLog(p));
+    throw new Error('link failed');
+  }
+  return p;
+}
+let program;
+try{ program=makeProgram(VERT, FRAG); }
+catch(e){ console.error(e); }
+
+gl.useProgram(program);
+
+// ---- uniform locations ----
+const U = {};
+function u(name){ return gl.getUniformLocation(program, name); }
+['uRes','uTime','uSpin','uFovTan','uCamPos','uCamRight','uCamUp','uCamFwd',
+ 'uGemR','uGemCY','uGemHR','uIorR','uIorG','uIorB','uAbsorbR','uAbsorbG','uAbsorbB',
+ 'uBounces','uFloorY','uAmbient','uSpotOn','uSpotPos','uSpotCol','uSpotPow','uSpotSpread',
+ 'uFloorCol','uLaserOn','uLazRad','uLazPow','uP','uDebug','uCaustic'].forEach(n=>U[n]=u(n));
+// array uniforms
+U.uLazO=u('uLazO[0]'); U.uLazD=u('uLazD[0]'); U.uLazLen=u('uLazLen[0]'); U.uLazC=u('uLazC[0]');
+
+// ---- upload geometry (rotated per frame on CPU) ----
+const bufP=new Float32Array(NTRIS*4);
+function uploadGem(spin){
+  const c=Math.cos(spin), s=Math.sin(spin);
+  const rot=(v)=>{ // rotate about Y
+    const x=v[0], z=v[2];
+    return [x*c - z*s, v[1], x*s + z*c];
+  };
+  for(let i=0;i<NTRIS;i++){
+    const t=D.tris[i];
+    const n=rot(t.n);
+    // plane constant d = n . a (a is a point on the facet, rotated the same way)
+    const a=rot(t.a);
+    const d=n[0]*a[0]+n[1]*a[1]+n[2]*a[2];
+    bufP.set([n[0],n[1],n[2],d], i*4);
+  }
+  gl.uniform4fv(U.uP, bufP);
+}
+
+// fullscreen VAO
+const vao=gl.createVertexArray();
+gl.bindVertexArray(vao);
+
+// ---- scene constants ----
+const GEM_R=1.7, GEM_CY=-0.4, FLOOR_Y=-2.4;
+gl.uniform1f(U.uGemR, GEM_R);
+gl.uniform1f(U.uGemCY, GEM_CY);
+gl.uniform1f(U.uFloorY, FLOOR_Y);
+
+// ---- Lasers: fixed RGB beams aimed near the diamond ----
+// Emitters around the diamond, pointing through it toward the floor on the far side.
+function laserBeams(){
+  const beams=[
+    { o:[-3.2, 0.7, -1.4], t:[1.2, FLOOR_Y, 0.6], c:[1.0,0.05,0.05] }, // red
+    { o:[ 3.2, 0.5,  1.6], t:[-1.2, FLOOR_Y, -0.6], c:[0.05,1.0,0.15] }, // green
+    { o:[ 0.6, 0.3,  3.4], t:[-0.4, FLOOR_Y, -1.6], c:[0.1,0.2,1.0] }, // blue
+  ];
+  const O=[],Dd=[],Len=[],C=[];
+  for(const b of beams){
+    const dir=[b.t[0]-b.o[0], b.t[1]-b.o[1], b.t[2]-b.o[2]];
+    const L=Math.hypot(...dir); for(let k=0;k<3;k++)dir[k]/=L;
+    O.push(b.o[0],b.o[1],b.o[2]);
+    Dd.push(dir[0],dir[1],dir[2]);
+    Len.push(L);
+    C.push(b.c[0],b.c[1],b.c[2]);
+  }
+  return {O,Dd,Len,C};
+}
+const LAZ=laserBeams();
+
+// ---- State / settings ----
+const S={
+  spin:0.3, ambient:0.25,
+  spotOn:true, spotColor:[1,1,1], spotPow:6.0, spotSpread:0.45, spotH:3.0,
+  laserOn:true, lazRad:0.05, lazPow:2.2,
+  disp:0.7, beer:0.08, ior:2.42, bounces:3,
+  quality:0.75,
+  cam:{ az:0.7, el:0.32, dist:7.0 },
+  target:[0,-0.35,0],
+  paused:false,
+};
+const DEFAULT={...JSON.parse(JSON.stringify(S))};
+
+function applyUniforms(){
+  // IOR with dispersion: split around base IOR. Blue highest, red lowest.
+  const base=S.ior;
+  const spread=0.16*S.disp;
+  gl.uniform1f(U.uIorR, base - spread);
+  gl.uniform1f(U.uIorG, base);
+  gl.uniform1f(U.uIorB, base + spread);
+  // Beer absorption, wavelength dependent (shorter wavelengths absorbed more)
+  gl.uniform1f(U.uAbsorbR, S.beer*0.6);
+  gl.uniform1f(U.uAbsorbG, S.beer*1.0);
+  gl.uniform1f(U.uAbsorbB, S.beer*1.7);
+  gl.uniform1i(U.uBounces, S.bounces);
+  gl.uniform1f(U.uAmbient, S.ambient);
+  gl.uniform1f(U.uSpotOn, S.spotOn?1.0:0.0);
+  gl.uniform3f(U.uSpotPos, 0.0, S.spotH, 0.5);
+  gl.uniform3f(U.uSpotCol, S.spotColor[0],S.spotColor[1],S.spotColor[2]);
+  gl.uniform1f(U.uSpotPow, S.spotPow);
+  gl.uniform1f(U.uSpotSpread, S.spotSpread);
+  gl.uniform3f(U.uFloorCol, 0.05,0.06,0.075);
+  gl.uniform1f(U.uLaserOn, S.laserOn?1.0:0.0);
+  gl.uniform1f(U.uLazRad, S.lazRad);
+  gl.uniform1f(U.uLazPow, S.lazPow);
+  gl.uniform3fv(U.uLazO, LAZ.O);
+  gl.uniform3fv(U.uLazD, LAZ.Dd);
+  gl.uniform1fv(U.uLazLen, LAZ.Len);
+  gl.uniform3fv(U.uLazC, LAZ.C);
+  gl.uniform1f(U.uDebug, window.__DBG||0);
+}
+
+// ---- Camera ----
+let yaw=0.0; // accumulated spin
+function camera(){
+  const az=S.cam.az, el=S.cam.el, dist=S.cam.dist, tgt=S.target;
+  const ce=Math.cos(el), se=Math.sin(el);
+  const pos=[
+    tgt[0]+dist*ce*Math.cos(az),
+    tgt[1]+dist*se,
+    tgt[2]+dist*ce*Math.sin(az),
+  ];
+  const fwd=[tgt[0]-pos[0], tgt[1]-pos[1], tgt[2]-pos[2]];
+  const fl=Math.hypot(...fwd); for(let k=0;k<3;k++)fwd[k]/=fl;
+  const worldUp=[0,1,0];
+  const right=[fwd[1]*worldUp[2]-fwd[2]*worldUp[1], fwd[2]*worldUp[0]-fwd[0]*worldUp[2], fwd[0]*worldUp[1]-fwd[1]*worldUp[0]];
+  let rl=Math.hypot(...right); for(let k=0;k<3;k++)right[k]/=rl;
+  const up=[right[1]*fwd[2]-right[2]*fwd[1], right[2]*fwd[0]-right[0]*fwd[2], right[0]*fwd[1]-right[1]*fwd[0]];
+  return {pos, fwd, right, up};
+}
+
+// ---- Render loop ----
+let last=performance.now(), acc=0, fps=0, fcount=0, ftime=0, adapt=1.0;
+const fpsEl=document.getElementById('fps');
+
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1, 2);
+  const q=S.quality*adapt;
+  const w=Math.floor(canvas.clientWidth*dpr*q);
+  const h=Math.floor(canvas.clientHeight*dpr*q);
+  if(canvas.width!==w||canvas.height!==h){
+    canvas.width=Math.max(1,w); canvas.height=Math.max(1,h);
+    gl.viewport(0,0,canvas.width,canvas.height);
+  }
+}
+
+function frame(now){
+  const dt=(now-last)/1000; last=now;
+  if(!S.paused) yaw += S.spin*dt;
+
+  resize();
+  const cam=camera();
+  gl.uniform1f(U.uFovTan, Math.tan(35*Math.PI/180/2));
+  gl.uniform2f(U.uRes, canvas.width, canvas.height);
+  gl.uniform1f(U.uTime, now/1000);
+  gl.uniform3fv(U.uCamPos, cam.pos);
+  gl.uniform3fv(U.uCamRight, cam.right);
+  gl.uniform3fv(U.uCamUp, cam.up);
+  gl.uniform3fv(U.uCamFwd, cam.fwd);
+
+  uploadGem(yaw);
+  applyUniforms();
+  // caustic center: spot's central ray traced through the diamond to the floor
+  const cp=causticPoint(yaw, S.spotH, 0.5, S.ior, FLOOR_Y);
+  gl.uniform3f(U.uCaustic, cp[0], cp[1], cp[2]);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  fcount++; ftime+=dt;
+  if(ftime>=0.5){
+    fps=Math.round(fcount/ftime); fcount=0; ftime=0;
+    // adaptive resolution: keep it smooth on weaker GPUs
+    if(fps<28 && adapt>0.45) adapt=Math.max(0.45, adapt-0.15);
+    else if(fps>55 && adapt<1.0) adapt=Math.min(1.0, adapt+0.08);
+    fpsEl.textContent=`${fps} fps · ${canvas.width}×${canvas.height}`;
+  }
+  requestAnimationFrame(frame);
+}
+
+// ---- Controls: orbit / zoom ----
+let dragging=false, px=0, py=0;
+canvas.addEventListener('pointerdown', e=>{ dragging=true; px=e.clientX; py=e.clientY; canvas.setPointerCapture(e.pointerId); });
+canvas.addEventListener('pointerup', e=>{ dragging=false; });
+canvas.addEventListener('pointermove', e=>{
+  if(!dragging) return;
+  S.cam.az -= (e.clientX-px)*0.008;
+  S.cam.el += (e.clientY-py)*0.008;
+  S.cam.el=Math.max(-1.45, Math.min(1.45, S.cam.el));
+  px=e.clientX; py=e.clientY;
+});
+canvas.addEventListener('wheel', e=>{
+  e.preventDefault();
+  S.cam.dist *= (1 + Math.sign(e.deltaY)*0.08);
+  S.cam.dist=Math.max(2.2, Math.min(12, S.cam.dist));
+}, {passive:false});
+// pinch
+let pinch=null;
+canvas.addEventListener('touchmove', e=>{
+  if(e.touches.length===2){
+    e.preventDefault();
+    const dx=e.touches[0].clientX-e.touches[1].clientX;
+    const dy=e.touches[0].clientY-e.touches[1].clientY;
+    const d=Math.hypot(dx,dy);
+    if(pinch!==null){ S.cam.dist*=1+ (pinch-d)*0.003; S.cam.dist=Math.max(2.2,Math.min(12,S.cam.dist)); }
+    pinch=d;
+  }
+},{passive:false});
+canvas.addEventListener('touchend', e=>{ if(e.touches.length<2) pinch=null; });
+
+// ---- HUD wiring ----
+function bindRange(id, key, fmt){
+  const el=document.getElementById(id);
+  const v=document.getElementById(id+'V');
+  const upd=()=>{ S[key]=parseFloat(el.value); if(v) v.textContent = fmt?fmt(S[key]):S[key].toFixed(2); };
+  el.addEventListener('input', upd);
+}
+function bindToggle(id, key){
+  const el=document.getElementById(id);
+  const upd=()=>{ S[key]=el.checked; };
+  el.addEventListener('change', upd);
+}
+bindRange('spin','spin');
+bindRange('ambient','ambient');
+bindRange('spotPow','spotPow');
+bindRange('spotSpread','spotSpread');
+bindRange('spotH','spotH');
+bindRange('lazRad','lazRad');
+bindRange('lazPow','lazPow');
+bindRange('disp','disp');
+bindRange('beer','beer');
+bindRange('ior','ior');
+bindToggle('spotOn','spotOn');
+bindToggle('laserOn','laserOn');
+
+document.getElementById('spotColor').addEventListener('input', e=>{
+  const c=e.target.value; S.spotColor=[parseInt(c.slice(1,3),16)/255,parseInt(c.slice(3,5),16)/255,parseInt(c.slice(5,7),16)/255];
+});
+document.getElementById('bounces').addEventListener('change', e=>S.bounces=parseInt(e.target.value));
+document.getElementById('quality').addEventListener('change', e=>S.quality=parseFloat(e.target.value));
+
+// buttons
+const bGear=document.getElementById('bGear'), panel=document.getElementById('panel');
+bGear.addEventListener('click', ()=>{ panel.classList.toggle('collapsed'); bGear.classList.toggle('on'); });
+const bPause=document.getElementById('bPause');
+bPause.addEventListener('click', togglePause);
+function togglePause(){ S.paused=!S.paused; bPause.classList.toggle('on', S.paused); bPause.innerHTML = S.paused?'&#9654; Resume':'&#10073;&#10073; Pause'; }
+document.getElementById('bReset').addEventListener('click', reset);
+function reset(){
+  S.spin=DEFAULT.spin; S.ambient=DEFAULT.ambient;
+  S.spotOn=DEFAULT.spotOn; S.spotColor=DEFAULT.spotColor.slice(); S.spotPow=DEFAULT.spotPow;
+  S.spotSpread=DEFAULT.spotSpread; S.spotH=DEFAULT.spotH;
+  S.laserOn=DEFAULT.laserOn; S.lazRad=DEFAULT.lazRad; S.lazPow=DEFAULT.lazPow;
+  S.disp=DEFAULT.disp; S.beer=DEFAULT.beer; S.ior=DEFAULT.ior; S.bounces=DEFAULT.bounces;
+  S.quality=DEFAULT.quality;
+  S.cam={...DEFAULT.cam}; yaw=0;
+  syncControls();
+}
+function syncControls(){
+  document.getElementById('spin').value=S.spin;
+  document.getElementById('ambient').value=S.ambient;
+  document.getElementById('spotPow').value=S.spotPow;
+  document.getElementById('spotSpread').value=S.spotSpread;
+  document.getElementById('spotH').value=S.spotH;
+  document.getElementById('lazRad').value=S.lazRad;
+  document.getElementById('lazPow').value=S.lazPow;
+  document.getElementById('disp').value=S.disp;
+  document.getElementById('beer').value=S.beer;
+  document.getElementById('ior').value=S.ior;
+  document.getElementById('spotOn').checked=S.spotOn;
+  document.getElementById('laserOn').checked=S.laserOn;
+  document.getElementById('bounces').value=String(S.bounces);
+  document.getElementById('quality').value=String(S.quality);
+  document.getElementById('spotColor').value=rgbToHex(S.spotColor);
+  document.getElementById('spinV').textContent=S.spin.toFixed(2);
+  document.getElementById('ambientV').textContent=S.ambient.toFixed(2);
+  document.getElementById('spotPowV').textContent=S.spotPow.toFixed(1);
+  document.getElementById('spotSpreadV').textContent=S.spotSpread.toFixed(2);
+  document.getElementById('spotHV').textContent=S.spotH.toFixed(1);
+  document.getElementById('lazRadV').textContent=S.lazRad.toFixed(3);
+  document.getElementById('lazPowV').textContent=S.lazPow.toFixed(1);
+  document.getElementById('dispV').textContent=S.disp.toFixed(2);
+  document.getElementById('beerV').textContent=S.beer.toFixed(2);
+  document.getElementById('iorV').textContent=S.ior.toFixed(2);
+}
+function rgbToHex(c){ return '#'+c.map(x=>Math.round(Math.max(0,Math.min(1,x))*255).toString(16).padStart(2,'0')).join(''); }
+
+// keyboard
+window.addEventListener('keydown', e=>{
+  if(e.code==='Space'){ e.preventDefault(); togglePause(); }
+  if(e.key==='r'||e.key==='R') reset();
+  if(e.key==='h'||e.key==='H'){ panel.classList.toggle('collapsed'); bGear.classList.toggle('on'); }
+});
+window.addEventListener('resize', resize);
+syncControls();
+requestAnimationFrame(frame);
+console.log('ready. triangles:', NTRIS);
+</script>
+</body>
+</html>

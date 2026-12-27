@@ -1,0 +1,824 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<link rel="icon" href="data:,">
+<title>Brilliant — real-time ray-traced diamond</title>
+<style>
+:root{--bg:rgba(13,15,19,.74);--fg:#e8eaed;--muted:#98a2ad;--accent:#7cc4ff;--border:rgba(255,255,255,.09)}
+html,body{margin:0;height:100%;overflow:hidden;background:#000;color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+canvas.dragging{cursor:grabbing}
+#hud{position:fixed;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 10px calc(10px + env(safe-area-inset-bottom));pointer-events:none}
+.panel{pointer-events:auto;background:var(--bg);backdrop-filter:blur(16px) saturate(1.2);-webkit-backdrop-filter:blur(16px) saturate(1.2);border:1px solid var(--border);border-radius:14px;box-shadow:0 10px 32px rgba(0,0,0,.5)}
+#bar{display:flex;align-items:center;gap:8px 12px;padding:8px 10px;flex-wrap:wrap;justify-content:center;max-width:100%}
+#settings{width:min(540px,100%);padding:12px 14px;display:grid;grid-template-columns:1fr 1fr;gap:9px 20px;max-height:min(56vh,420px);overflow:auto}
+#settings.hidden{display:none}
+.row{display:flex;align-items:center;gap:8px;font-size:12px;min-width:0}
+.row label{flex:0 0 84px;color:var(--muted);white-space:nowrap}
+.row output{flex:0 0 52px;text-align:right;font-variant-numeric:tabular-nums;font-size:11px}
+input[type=range]{-webkit-appearance:none;appearance:none;flex:1 1 40px;min-width:48px;height:4px;background:rgba(255,255,255,.16);border-radius:2px;outline:none;margin:0}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;border-radius:50%;background:#e8eaed;border:2px solid var(--accent);box-shadow:0 1px 4px rgba(0,0,0,.6);cursor:pointer}
+input[type=range]::-moz-range-thumb{width:10px;height:10px;border-radius:50%;background:#e8eaed;border:2px solid var(--accent);cursor:pointer}
+input[type=range]:focus-visible{outline:2px solid var(--accent);outline-offset:4px}
+.switch{position:relative;width:34px;height:20px;display:inline-block;flex:none}
+.switch input{opacity:0;width:0;height:0;position:absolute}
+.switch span{position:absolute;inset:0;background:rgba(255,255,255,.16);border-radius:10px;transition:.18s}
+.switch span::after{content:"";position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#cfd6dd;transition:.18s}
+.switch input:checked+span{background:var(--accent)}
+.switch input:checked+span::after{transform:translateX(14px);background:#0b1220}
+.switch input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+.swatch{width:22px;height:22px;border-radius:50%;border:2px solid rgba(255,255,255,.55);display:inline-block;position:relative;overflow:hidden;cursor:pointer;flex:none;box-shadow:inset 0 0 0 1px rgba(0,0,0,.4)}
+.swatch input{position:absolute;inset:-10px;opacity:0;cursor:pointer}
+button.icon{width:34px;height:34px;border-radius:9px;border:1px solid var(--border);background:rgba(255,255,255,.06);color:var(--fg);font-size:15px;cursor:pointer;display:grid;place-items:center;line-height:1;padding:0}
+button.icon:hover{background:rgba(255,255,255,.13)}
+button.icon:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+button.icon.active{background:var(--accent);color:#0b1220;border-color:transparent}
+.group{display:flex;align-items:center;gap:6px;min-width:0}
+.group>label,.group>span{font-size:11px;color:var(--muted);letter-spacing:.03em;white-space:nowrap}
+.group input[type=range]{width:92px}
+#title{position:fixed;top:12px;left:14px;pointer-events:none;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:rgba(255,255,255,.6);text-shadow:0 1px 3px rgba(0,0,0,.9)}
+#title small{display:block;margin-top:4px;font-size:11px;letter-spacing:.02em;text-transform:none;color:rgba(255,255,255,.42)}
+#stats{position:fixed;top:12px;right:14px;font-size:11px;color:rgba(255,255,255,.5);font-variant-numeric:tabular-nums;text-align:right;text-shadow:0 1px 3px rgba(0,0,0,.9);pointer-events:none;line-height:1.4}
+#error{position:fixed;inset:0;display:none;place-items:center;background:#000;color:#f88;padding:24px;font:13px/1.5 ui-monospace,Menlo,monospace;white-space:pre-wrap}
+@media (max-width:520px){#settings{grid-template-columns:1fr}.group input[type=range]{width:76px}.group>label,.group>span{font-size:10.5px}}
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<div id="title">Brilliant<small>drag orbit · scroll or pinch zoom · space pause · R reset · S settings</small></div>
+<div id="stats"></div>
+<div id="hud">
+  <div id="settings" class="panel hidden">
+    <div class="row"><label for="spotIntensity">Spot power</label><input type="range" id="spotIntensity" min="0" max="12" step="0.05" value="7"><output>7.00</output></div>
+    <div class="row"><label for="spotCone">Cone angle</label><input type="range" id="spotCone" min="4" max="60" step="1" value="10"><output>10°</output></div>
+    <div class="row"><label for="spotSize">Source size</label><input type="range" id="spotSize" min="0.1" max="3" step="0.05" value="0.3"><output>0.30 cm</output></div>
+    <div class="row"><label for="haze">Air haze</label><input type="range" id="haze" min="0" max="1" step="0.01" value="0.08"><output>0.08</output></div>
+    <div class="row"><label for="laserPower">Laser power</label><input type="range" id="laserPower" min="0" max="3" step="0.05" value="1.5"><output>1.50</output></div>
+    <div class="row"><label for="beamW">Beam radius</label><input type="range" id="beamW" min="0.5" max="3" step="0.05" value="1.0"><output>1.0 mm</output></div>
+    <div class="row"><label for="beamDiv">Divergence</label><input type="range" id="beamDiv" min="0.1" max="4" step="0.05" value="0.5"><output>0.50°</output></div>
+    <div class="row"><label for="tint">Tint</label><input type="range" id="tint" min="0" max="1" step="0.01" value="0.25"><output>0.25</output></div>
+    <div class="row"><label for="exposure">Exposure</label><input type="range" id="exposure" min="-2" max="2" step="0.05" value="0"><output>0.00</output></div>
+    <div class="row"><label for="tilt">Tilt</label><input type="range" id="tilt" min="0" max="40" step="1" value="14"><output>14°</output></div>
+    <div class="row"><label for="samples">Light samples</label><input type="range" id="samples" min="0.25" max="1.5" step="0.05" value="0.5"><output>0.50 M</output></div>
+    <div class="row"><label for="resolution">Resolution</label><input type="range" id="resolution" min="0.5" max="1" step="0.05" value="0.75"><output>75 %</output></div>
+  </div>
+  <div id="bar" class="panel">
+    <button id="btnPause" class="icon" title="Pause / resume rotation (Space)" aria-label="Pause">❚❚</button>
+    <button id="btnReset" class="icon" title="Reset view and settings (R)" aria-label="Reset">⟲</button>
+    <div class="group"><label for="speed">Speed</label><input type="range" id="speed" min="0" max="3" step="0.01" value="0.35"></div>
+    <div class="group"><label for="ambient">Ambient</label><input type="range" id="ambient" min="0" max="1.5" step="0.01" value="0.7"></div>
+    <div class="group"><label class="switch" title="Spotlight on / off"><input type="checkbox" id="spotOn" checked><span></span></label><span>Spot</span><label class="swatch" title="Spotlight colour"><input type="color" id="spotColor" value="#ffffff"></label></div>
+    <div class="group"><label class="switch" title="Lasers on / off"><input type="checkbox" id="lasersOn" checked><span></span></label><span>Lasers</span></div>
+    <button id="btnSettings" class="icon" title="Settings (S)" aria-label="Settings">⚙</button>
+  </div>
+</div>
+<div id="error"></div>
+<script>
+"use strict";
+// [[GEOM_START]]
+function buildDiamondGeometry(opts) {
+  const o = Object.assign({
+    tableR: 0.57, crownAngle: 34.5 * Math.PI / 180, starLen: 0.55,
+    girdleT: 0.045, pavAngle: 40.8 * Math.PI / 180, lgLen: 0.78,
+  }, opts || {});
+  const PI = Math.PI, PI8 = PI / 8, PI4 = PI / 4;
+  const rt = o.tableR, ac = o.crownAngle, g = o.girdleT, ap = o.pavAngle;
+  const tanC = Math.tan(ac), sinC = Math.sin(ac), cosC = Math.cos(ac);
+  const tanP = Math.tan(ap), sinP = Math.sin(ap), cosP = Math.cos(ap);
+  const hc = (1 - rt) * tanC;
+  const planes = [];
+  const push = (n, d) => { planes.push([n[0], n[1], n[2], d]); };
+  const norm = (v) => { const l = Math.hypot(v[0], v[1], v[2]); return [v[0] / l, v[1] / l, v[2] / l]; };
+  const sub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+  const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const az = (i) => i * PI8;
+  const pt = (r, y, a) => [r * Math.cos(a), y, r * Math.sin(a)];
+  const plane3 = (A, B, C, sy) => {
+    let n = norm(cross(sub(B, A), sub(C, A)));
+    if (n[1] * sy < 0) n = [-n[0], -n[1], -n[2]];
+    return [n, dot(n, A)];
+  };
+  const table = [[0, 1, 0], hc];
+  const bezels = [];
+  for (let k = 0; k < 8; k++) { const a = k * PI4; bezels.push([[sinC * Math.cos(a), cosC, sinC * Math.sin(a)], sinC]); }
+  const rTe = rt * Math.cos(PI8);
+  const rJ = rTe + o.starLen * (1 - rTe);
+  const yJ = tanC * (1 - Math.cos(PI8) * rJ);
+  const J = (idx) => pt(rJ, yJ, az(idx));
+  const stars = [];
+  for (let k = 0; k < 8; k++) stars.push(plane3(pt(rt, hc, az(2 * k)), pt(rt, hc, az(2 * k + 2)), J(2 * k + 1), +1));
+  const ug = [];
+  for (let j = 0; j < 16; j++) { const idx = (j % 2 === 0) ? j + 1 : j; ug.push(plane3(pt(1, 0, az(j)), pt(1, 0, az(j + 1)), J(idx), +1)); }
+  const girdle = [];
+  for (let j = 0; j < 16; j++) { const a = (j + 0.5) * PI8; girdle.push([[Math.cos(a), 0, Math.sin(a)], Math.cos(PI8 / 2)]); }
+  const mains = [];
+  for (let k = 0; k < 8; k++) { const a = k * PI4; mains.push([[sinP * Math.cos(a), -cosP, sinP * Math.sin(a)], sinP + cosP * g]); }
+  const yR = -g - o.lgLen * tanP;
+  const rR = (sinP + cosP * (g + yR)) / (sinP * Math.cos(PI8));
+  const R = (idx) => pt(rR, yR, az(idx));
+  const lg = [];
+  for (let j = 0; j < 16; j++) { const idx = (j % 2 === 0) ? j + 1 : j; lg.push(plane3(pt(1, -g, az(j)), pt(1, -g, az(j + 1)), R(idx), -1)); }
+  const ordered = [...girdle, table, ...mains, ...bezels, ...stars, ...ug, ...lg];
+  const yCulet = -(tanP + g);
+  const yc = (hc + yCulet) / 2;
+  const out = new Float32Array(ordered.length * 4);
+  ordered.forEach((p, i) => { out[i * 4] = p[0][0]; out[i * 4 + 1] = p[0][1]; out[i * 4 + 2] = p[0][2]; out[i * 4 + 3] = p[1] - p[0][1] * yc; });
+  return { planes: out, n: ordered.length, radius: Math.hypot(1, -yc) * 1.0005 };
+}
+// [[GEOM_END]]
+
+// ---------------------------------------------------------------- scene constants
+const DIAMOND_R = 0.0065;                // girdle radius (m): 13 mm stone (~10 ct)
+const SKY_LIGHTS = [                     // direction (unnormalized), angular radius (deg), radiance (× ambient unit)
+  { d: [-0.45, 0.80, -0.40], r: 9, L: 72 }, { d: [0.60, 0.50, 0.62], r: 5, L: 170 }, { d: [-0.75, 0.35, 0.55], r: 7, L: 120 },
+  { d: [0.20, 0.95, -0.25], r: 4, L: 220 }, { d: [0.85, 0.30, -0.42], r: 6, L: 96 } ];
+const CENTER_Y = 0.040;                 // diamond centre above the floor (m)
+const SPOT_HEIGHT = 0.30;                // spotlight above the diamond centre (m)
+const MAP = 1024, MAP_HALF = 0.30;       // caustic map: 1024² texels over ±30 cm of floor
+const KERNEL_SIGMA = 1.25;              // splat sigma in texels
+const AMB = 3.0e-5;                     // sky radiance per unit "ambient"
+const BASE_EXPOSURE = 2000;
+const LASER_DEFS = [                     // fixed monochromatic beams
+  { az: 20, dist: 0.22, h: 0.060, aimY: 0.0045, nm: 650, color: [1.0, 0.05, 0.02] },
+  { az: 140, dist: 0.24, h: 0.042, aimY: 0.0, nm: 532, color: [0.22, 1.0, 0.06] },
+  { az: 260, dist: 0.22, h: 0.022, aimY: -0.0045, nm: 450, color: [0.0, 0.14, 1.0] },
+];
+// Sellmeier for diamond (λ in µm)
+const sellmeier = (um) => { const l2 = um * um; return Math.sqrt(1 + 0.3306 * l2 / (l2 - 0.175 * 0.175) + 4.3356 * l2 / (l2 - 0.106 * 0.106)); };
+const IOR = [sellmeier(0.610), sellmeier(0.550), sellmeier(0.465)];     // display R,G,B bands
+
+const DEFAULTS = { speed: 0.35, ambient: 0.7, spotOn: true, spotColor: '#ffffff', lasersOn: true,
+  spotIntensity: 7, spotCone: 10, spotSize: 0.3, haze: 0.08, laserPower: 1.5, beamW: 1.0, beamDiv: 0.5,
+  tint: 0.25, exposure: 0, tilt: 14, samples: 0.5, resolution: 0.75 };
+const CAM_DEFAULTS = { az: 0.6, el: 0.62, dist: 0.115 };
+const PARAMS = new URLSearchParams(location.search);   // optional: ?samples=0.5 (millions of light rays/frame) &res=0.75 (resolution scale)
+const state = Object.assign({}, DEFAULTS);
+if (PARAMS.has('samples')) state.samples = parseFloat(PARAMS.get('samples'));
+if (PARAMS.has('res')) state.resolution = parseFloat(PARAMS.get('res'));
+const cam = Object.assign({}, CAM_DEFAULTS);
+state.paused = false;
+
+// ---------------------------------------------------------------- geometry / vectors
+const v3 = { sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]], cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+  norm: (a) => { const l = Math.hypot(a[0], a[1], a[2]); return [a[0] / l, a[1] / l, a[2] / l]; } };
+const m3mul = (a, b) => { const c = new Float32Array(9); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) { let s = 0; for (let k = 0; k < 3; k++) s += a[k * 3 + i] * b[j * 3 + k]; c[j * 3 + i] = s; } return c; };
+const m3T = (a) => { const c = new Float32Array(9); for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) c[j * 3 + i] = a[i * 3 + j]; return c; };
+const rotY = (a) => new Float32Array([Math.cos(a), 0, -Math.sin(a), 0, 1, 0, Math.sin(a), 0, Math.cos(a)]);
+const rotX = (a) => new Float32Array([1, 0, 0, 0, Math.cos(a), Math.sin(a), 0, -Math.sin(a), Math.cos(a)]);
+const hexToRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+
+const GEOM = buildDiamondGeometry();
+const LASERS = LASER_DEFS.map((d) => {
+  const pos = [Math.cos(d.az * Math.PI / 180) * d.dist, d.h, Math.sin(d.az * Math.PI / 180) * d.dist];
+  const aim = [0, CENTER_Y + d.aimY, 0];
+  const dir = v3.norm(v3.sub(aim, pos));
+  const e1 = v3.norm(v3.cross(dir, [0, 1, 0])); const e2 = v3.cross(dir, e1);
+  return { pos, dir, e1, e2, color: d.color, ior: sellmeier(d.nm / 1000), len: 1 };
+});
+
+// ---------------------------------------------------------------- WebGL setup
+const canvas = document.getElementById('gl');
+const errorBox = document.getElementById('error');
+const fail = (msg) => { errorBox.textContent = msg; errorBox.style.display = 'grid'; throw new Error(msg); };
+const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, powerPreference: 'high-performance' });
+if (!gl) fail('WebGL2 is not available in this browser.');
+if (!gl.getExtension('EXT_color_buffer_float')) fail('EXT_color_buffer_float is required for the caustic light map.');
+
+function compile(type, src, name) {
+  const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) fail('Shader compile error (' + name + '):\n' + gl.getShaderInfoLog(s) + '\n' + src.split('\n').map((l, i) => (i + 1) + ': ' + l).join('\n'));
+  return s;
+}
+function program(vs, fs, name) {
+  const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, vs, name + '.vs')); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs, name + '.fs'));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) fail('Program link error (' + name + '):\n' + gl.getProgramInfoLog(p));
+  const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); const key = info.name.replace(/\[0\]$/, ''); u[key] = gl.getUniformLocation(p, info.name); }
+  return { p, u };
+}
+
+// ---------------------------------------------------------------- shared GLSL (used by camera pass and light pass)
+const GLSL_COMMON = `
+#define PI 3.14159265359
+#define NPLANES ${GEOM.n}
+#define NSECTOR 19
+uniform sampler2D uPlaneTex;   // NPLANES facet planes as RGBA32F texels (n.xyz, d)
+uniform vec3 uCenter;      // world-space diamond centre
+uniform float uRadius;     // bounding sphere radius (m)
+uniform float uLocalR;     // bounding sphere radius in local units
+uniform float uR;          // girdle radius (m)
+uniform mat3 uRotInv;      // world -> local
+uniform vec3 uIOR;         // R,G,B band refractive indices
+uniform vec3 uIORLaser;
+uniform vec3 uBeer;        // Beer-Lambert absorption (1/m) per band
+uniform vec3 uSpotPos, uSpotAxis, uSpotColor, uSpotE1, uSpotE2;
+uniform float uSpotL, uSpotCone, uSpotDiskR, uSpotOn;
+uniform vec3 uLaserPos[3], uLaserDir[3], uLaserColor[3], uLaserE1[3], uLaserE2[3];
+uniform float uLaserI0, uBeamW, uBeamDiv, uLasersOn, uLaserLen[3];
+// planes ordered for early-out: girdle, table, mains, bezels, stars, upper girdle, lower girdle
+const int SECTOR[NSECTOR] = int[NSECTOR](16, 25, 26, 32, 33, 40, 41, 42, 56, 55, 0, 15, 17, 18, 24, 57, 58, 72, 71);
+
+vec3 rotY(vec3 v, float a) { float c = cos(a), s = sin(a); return vec3(c * v.x + s * v.z, v.y, -s * v.x + c * v.z); }
+
+bool slabSector(const vec3 ro, const vec3 rd, out float tN, out vec3 nN, out float tF, out vec3 nF) {
+  tN = -1e30; tF = 1e30; nN = vec3(0.0); nF = vec3(0.0);
+  for (int i = 0; i < NSECTOR; i++) {
+    vec4 pl = texelFetch(uPlaneTex, ivec2(SECTOR[i], 0), 0);
+    float dn = dot(pl.xyz, rd);
+    float dist = pl.w - dot(pl.xyz, ro);
+    if (abs(dn) < 1e-6) { if (dist < 0.0) return false; }
+    else {
+      float t = dist / dn;
+      if (dn < 0.0) { if (t > tN) { tN = t; nN = pl.xyz; } }
+      else { if (t < tF) { tF = t; nF = pl.xyz; } }
+      if (tN > tF) return false;
+    }
+  }
+  return true;
+}
+bool slabFull(const vec3 ro, const vec3 rd, out float tN, out vec3 nN, out float tF, out vec3 nF) {
+  tN = -1e30; tF = 1e30; nN = vec3(0.0); nF = vec3(0.0);
+  for (int i = 0; i < NPLANES; i++) {
+    vec4 pl = texelFetch(uPlaneTex, ivec2(i, 0), 0);
+    float dn = dot(pl.xyz, rd);
+    float dist = pl.w - dot(pl.xyz, ro);
+    if (abs(dn) < 1e-6) { if (dist < 0.0) return false; }
+    else {
+      float t = dist / dn;
+      if (dn < 0.0) { if (t > tN) { tN = t; nN = pl.xyz; } }
+      else { if (t < tF) { tF = t; nF = pl.xyz; } }
+      if (tN > tF) return false;
+    }
+  }
+  return true;
+}
+// Local-space ray vs the convex solid. internal=false: first hit from outside. internal=true: exit hit from a point inside.
+bool intersectLocal(vec3 ro, vec3 rd, bool internal, out float tHit, out vec3 nHit) {
+  float tN, tF; vec3 nN, nF;
+  if (!internal) {
+    float b = dot(ro, rd); float c = dot(ro, ro) - uLocalR * uLocalR; float h = b * b - c;
+    if (h < 0.0) return false;
+    h = sqrt(h); float t0 = -b - h; if (t0 < 0.0) return false;
+    vec3 pin = ro + rd * t0;
+    float k = floor(atan(pin.z, pin.x + 1e-12) / (PI / 4.0) + 0.5); float a = k * (PI / 4.0);
+    vec3 of = rotY(ro, a), df = rotY(rd, a);
+    if (slabSector(of, df, tN, nN, tF, nF) && tN <= tF && tN > 0.0) {
+      vec3 hit = of + df * tN;
+      if (abs(atan(hit.z, hit.x + 1e-12)) <= PI / 8.0 + 1e-3) { tHit = tN; nHit = rotY(nN, -a); return true; }
+    }
+    if (!slabFull(ro, rd, tN, nN, tF, nF) || tN > tF || tN < 0.0) return false;
+    tHit = tN; nHit = nN; return true;
+  } else {
+    float k = floor(atan(ro.z, ro.x + 1e-12) / (PI / 4.0) + 0.5); float a = k * (PI / 4.0);
+    vec3 of = rotY(ro, a), df = rotY(rd, a);
+    if (slabSector(of, df, tN, nN, tF, nF)) {
+      vec3 hit = of + df * tF;
+      if (tF > 0.0 && abs(atan(hit.z, hit.x + 1e-12)) <= PI / 8.0 + 1e-3) { tHit = tF; nHit = rotY(nF, -a); return true; }
+    }
+    if (!slabFull(ro, rd, tN, nN, tF, nF) || tF <= 0.0) return false;
+    tHit = tF; nHit = nF; return true;
+  }
+}
+// World-space wrappers; t is a world-space distance, normal is world-space outward.
+bool diamondEntry(vec3 ro, vec3 rd, out float t, out vec3 n) {
+  vec3 ol = (uRotInv * (ro - uCenter)) / uR; vec3 dl = uRotInv * rd;
+  if (!intersectLocal(ol, dl, false, t, n)) return false;
+  t *= uR; n = normalize(transpose(uRotInv) * n); return true;
+}
+bool diamondExit(vec3 ro, vec3 rd, out float t, out vec3 n) {
+  vec3 ol = (uRotInv * (ro - uCenter)) / uR; vec3 dl = uRotInv * rd;
+  if (!intersectLocal(ol, dl, true, t, n)) return false;
+  t *= uR; n = normalize(transpose(uRotInv) * n); return true;
+}
+bool diamondOccluded(vec3 ro, vec3 rd, float tmax) { float t; vec3 n; return diamondEntry(ro, rd, t, n) && t < tmax; }
+
+// Exact unpolarised dielectric Fresnel reflectance (n1 -> n2), TIR => 1.
+float fresnelDielectric(float cosI, float n1, float n2) {
+  float eta = n1 / n2; float s2 = eta * eta * (1.0 - cosI * cosI);
+  if (s2 >= 1.0) return 1.0;
+  float cosT = sqrt(1.0 - s2);
+  float rs = (n1 * cosI - n2 * cosT) / (n1 * cosI + n2 * cosT);
+  float rp = (n1 * cosT - n2 * cosI) / (n1 * cosT + n2 * cosI);
+  return 0.5 * (rs * rs + rp * rp);
+}
+float coneProfile(float c) { return smoothstep(cos(uSpotCone), cos(uSpotCone * 0.85), c); }
+`;
+
+// ---------------------------------------------------------------- light-tracing pass: photons from the spotlight and lasers traced through the stone, splatted onto the floor
+const LIGHT_VS = `#version 300 es
+precision highp float; precision highp int;
+${GLSL_COMMON}
+in float aIndex;
+uniform float uSeed;
+uniform int uSamplesPerLaser, uSpotSamples;
+uniform float uMapHalf, uKernelNorm, uPointSize;
+out vec3 vColor;
+uvec2 pcg2d(uvec2 v) { v = v * 1664525u + 1013904223u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; v.x += v.y * 1664525u; v.y += v.x * 1664525u; v ^= v >> 16u; return v; }
+float rnd(inout uvec2 s) { s = pcg2d(s); return float(s.x) * (1.0 / 4294967296.0); }
+float gauss(inout uvec2 s) { float u = max(rnd(s), 1e-9), v = rnd(s); return sqrt(-2.0 * log(u)) * cos(6.2831853 * v); }
+void clipVertex() { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vColor = vec3(0.0); }
+void splat(vec3 p, vec3 d, vec3 pw) {
+  if (d.y > -1e-4) { clipVertex(); return; }
+  float t = -p.y / d.y; vec3 x = p + d * t;
+  if (abs(x.x) > uMapHalf || abs(x.z) > uMapHalf) { clipVertex(); return; }
+  vec2 uv = x.xz / (2.0 * uMapHalf) + 0.5;
+  gl_Position = vec4(uv * 2.0 - 1.0, 0.0, 1.0);
+  gl_PointSize = uPointSize;
+  vColor = pw * uKernelNorm;
+}
+void main() {
+  int idx = int(aIndex);
+  int branch = idx % 2; int smp = idx / 2;
+  int nL = (uLasersOn > 0.5) ? 3 * uSamplesPerLaser : 0;
+  int nS = (uSpotOn > 0.5) ? uSpotSamples : 0;
+  if (smp >= nL + nS) { clipVertex(); return; }
+  uvec2 s = uvec2(uint(smp), uint(uSeed));
+  vec3 ro, rd, power; float n;
+  if (smp < nL) {
+    int li = smp / uSamplesPerLaser;
+    float sig = uBeamW * 0.5, dsig = uBeamDiv * 0.5;
+    vec4 g = vec4(gauss(s), gauss(s), gauss(s), gauss(s));
+    ro = uLaserPos[li] + uLaserE1[li] * (g.x * sig) + uLaserE2[li] * (g.y * sig);
+    rd = normalize(uLaserDir[li] + uLaserE1[li] * (g.z * dsig) + uLaserE2[li] * (g.w * dsig));
+    power = uLaserColor[li] * (uLaserI0 * PI * uBeamW * uBeamW * 0.5 / float(uSamplesPerLaser));
+    n = uIORLaser[li];
+  } else {
+    float u1 = rnd(s), u2 = rnd(s), u3 = rnd(s);
+    float rr = sqrt(u1) * uRadius; float th = 6.2831853 * u2;
+    vec3 target = uCenter + (uSpotE1 * cos(th) + uSpotE2 * sin(th)) * rr;
+    ro = uSpotPos; rd = normalize(target - ro);
+    vec3 toC = uCenter - uSpotPos; float D = length(toC); float cphi = dot(uSpotAxis, toC / D);
+    // flux through the bounding sphere's cross-section, importance sampled over that disc
+    float flux = uSpotL * (PI * uSpotDiskR * uSpotDiskR) * cphi / (D * D) * (PI * uRadius * uRadius) * coneProfile(cphi);
+    float cs = uSpotColor.r + uSpotColor.g + uSpotColor.b;
+    int ch = (u3 * cs < uSpotColor.r) ? 0 : ((u3 * cs < uSpotColor.r + uSpotColor.g) ? 1 : 2);
+    power = vec3(0.0); power[ch] = flux * cs / float(uSpotSamples);
+    n = uIOR[ch];
+  }
+  float t; vec3 N;
+  if (!diamondEntry(ro, rd, t, N)) { clipVertex(); return; }
+  vec3 p = ro + rd * t;
+  float cosI = dot(-rd, N);
+  float R = fresnelDielectric(cosI, 1.0, n);
+  if (branch == 0) { splat(p, reflect(rd, N), power * R); return; }      // surface reflection
+  vec3 d = refract(rd, N, 1.0 / n);
+  vec3 o = p + d * (1e-4 * uR);
+  vec3 pw = power * (1.0 - R);
+  for (int b = 0; b < 12; b++) {                                            // internal bounces: TIR or exit
+    float te; vec3 Ne;
+    if (!diamondExit(o, d, te, Ne)) break;
+    pw *= exp(-uBeer * te);
+    vec3 q = o + d * te;
+    float r = fresnelDielectric(dot(d, Ne), n, 1.0);
+    if (r >= 1.0) { d = reflect(d, Ne); o = q + d * (1e-4 * uR); }
+    else { splat(q, refract(d, -Ne, n), pw * (1.0 - r)); return; }
+  }
+  clipVertex();
+}`;
+const LIGHT_FS = `#version 300 es
+precision highp float;
+in vec3 vColor; out vec4 o;
+uniform float uPointSize, uKernelSigma;
+void main() { vec2 q = (gl_PointCoord - 0.5) * uPointSize; o = vec4(vColor * exp(-dot(q, q) / (2.0 * uKernelSigma * uKernelSigma)), 1.0); }`;
+
+const ACC_VS = `#version 300 es
+out vec2 vUv; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const ACC_FS = `#version 300 es
+precision highp float; in vec2 vUv; out vec4 o; uniform sampler2D uCur, uPrev; uniform float uAlpha;
+void main() { o = mix(texture(uPrev, vUv), texture(uCur, vUv), uAlpha); }`;
+
+// ---------------------------------------------------------------- camera pass
+const MAIN_VS = `#version 300 es
+out vec2 vUv; void main() { vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+const SKY_GLSL = SKY_LIGHTS.map((l) => `col += vec3(smoothstep(cos(${(l.r * Math.PI / 180).toFixed(6)} * (1.0 + k)), cos(${(l.r * 0.7 * Math.PI / 180).toFixed(6)} * (1.0 + k)), dot(d, normalize(vec3(${l.d.map((x) => x.toFixed(3)).join(', ')})))) * ${l.L.toFixed(1)} / ((1.0 + k) * (1.0 + k)));`).join('\n  ');
+const MAIN_FS = `#version 300 es
+precision highp float; precision highp int;
+${GLSL_COMMON}
+in vec2 vUv; out vec4 outColor;
+uniform float uAMB;   // sky radiance per unit ambient
+uniform vec2 uRes; uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd; uniform float uTanHalfFov;
+uniform float uAmbient, uHaze, uExposure, uFrame;
+uniform vec3 uSkyIrr, uFloorAlbedo; uniform sampler2D uCaustic; uniform float uMapHalf;
+
+// studio lights: small bright discs in the sky (dir, angular radius, radiance); generated from SKY_LIGHTS
+// studio lights; k > 0 widens and dims them (roughness approximation for the floor's reflection)
+vec3 skyLights(vec3 d, float k) {
+  vec3 col = vec3(0.0);
+  ${SKY_GLSL}
+  return col;
+}
+vec3 skyRadiance(vec3 d, float k) {
+  float up = smoothstep(-0.1, 0.8, d.y);
+  vec3 base = vec3(0.45 + 0.55 * up) * (uAmbient * uAMB);
+  return base + skyLights(d, k) * (uAmbient * uAMB);
+}
+vec3 spotDiskRadiance(vec3 p, vec3 d) {
+  if (uSpotOn < 0.5) return vec3(0.0);
+  vec3 toP = uSpotPos - p; float tca = dot(toP, d);
+  if (tca <= 0.0) return vec3(0.0);
+  float rho2 = dot(toP, toP) - tca * tca;
+  if (rho2 > uSpotDiskR * uSpotDiskR) return vec3(0.0);
+  return uSpotColor * uSpotL * coneProfile(dot(normalize(-toP), uSpotAxis));
+}
+// Radiance of the laser beams seen along a ray: Gaussian waist w, Gaussian divergence (1/e² half-angle), both finite.
+vec3 lasersRadiance(vec3 p, vec3 d) {
+  vec3 col = vec3(0.0);
+  if (uLasersOn < 0.5) return col;
+  float w2 = uBeamW * uBeamW, div = uBeamDiv;
+  for (int i = 0; i < 3; i++) {
+    vec3 e = uLaserDir[i];
+    float b = dot(d, e);
+    float phi = acos(clamp(-b, -1.0, 1.0));
+    if (phi > 2.5 * div) continue;
+    vec3 w0 = p - uLaserPos[i];
+    float d0 = dot(w0, d), e0 = dot(w0, e);
+    float L = uLaserLen[i];
+    // parameter range on this ray for which the beam coordinate s(t) = e0 + b t lies within [0, L]
+    float ta, tb;
+    if (abs(b) > 1e-5) { float t1 = -e0 / b, t2 = (L - e0) / b; ta = min(t1, t2); tb = max(t1, t2); }
+    else { if (e0 < 0.0 || e0 > L) continue; ta = -1e9; tb = 1e9; }
+    if (tb <= 0.0) continue;
+    // closest approach (denominator clamped: for near-parallel rays the distance is constant along the ray)
+    float t = (b * e0 - d0) / max(1.0 - b * b, 1e-4);
+    t = clamp(t, max(ta, 0.0), tb);
+    float sc = e0 + b * t;
+    vec3 dv = (p + d * t) - (uLaserPos[i] + e * sc);
+    float rho2 = dot(dv, dv);
+    if (rho2 > 9.0 * w2) continue;
+    float Lr = uLaserI0 * exp(-2.0 * rho2 / w2) * exp(-2.0 * phi * phi / (div * div)) * (2.0 / (PI * div * div));
+    col += uLaserColor[i] * Lr;
+  }
+  return col;
+}
+vec3 causticIrradiance(vec2 xz) { return texture(uCaustic, xz / (2.0 * uMapHalf) + 0.5).rgb; }
+float floorAO(vec3 p) { float d2 = dot(p - uCenter, p - uCenter); return sqrt(max(1.0 - uRadius * uRadius / d2, 0.0)); }
+// direct laser irradiance on the floor: Gaussian footprint of the beam, stretched by incidence, shadowed by the stone
+vec3 laserIrradiance(vec3 x) {
+  vec3 E = vec3(0.0);
+  if (uLasersOn < 0.5) return E;
+  float w2 = uBeamW * uBeamW;
+  for (int i = 0; i < 3; i++) {
+    vec3 v = x - uLaserPos[i];
+    float s = dot(v, uLaserDir[i]);
+    if (s <= 0.0) continue;
+    float rho2 = dot(v, v) - s * s;
+    float I = uLaserI0 * exp(-2.0 * rho2 / w2);
+    if (I < 1e-4 * uLaserI0) continue;
+    if (diamondOccluded(x, -uLaserDir[i], s)) continue;
+    E += uLaserColor[i] * I * abs(uLaserDir[i].y);
+  }
+  return E;
+}
+float spotShadow(vec3 x, float dist, int nsamp) {
+  if (nsamp == 1) return diamondOccluded(x, (uSpotPos - x) / dist, dist) ? 0.0 : 1.0;
+  float vis = 0.0;
+  for (int i = 0; i < 4; i++) {
+    vec3 sp = uSpotPos + (i == 0 ? vec3(0.0) : (uSpotE1 * cos(float(i) * 2.0944) + uSpotE2 * sin(float(i) * 2.0944)) * (uSpotDiskR * 0.7));
+    vec3 l = sp - x; float dl = length(l);
+    vis += diamondOccluded(x, l / dl, dl) ? 0.0 : 1.0;
+  }
+  return vis * 0.25;
+}
+vec3 spotIrradianceNoShadow(vec3 x, out vec3 l) {
+  vec3 toL = uSpotPos - x; float dist = length(toL); l = toL / dist;
+  float cphi = dot(-l, uSpotAxis);
+  float omega = PI * uSpotDiskR * uSpotDiskR * max(cphi, 0.0) / (dist * dist);
+  return uSpotColor * uSpotL * coneProfile(cphi) * omega;
+}
+vec3 floorDiffuse(vec3 p, int shadowSamples) {
+  vec3 E = vec3(0.0);
+  if (uSpotOn > 0.5) { vec3 l; float dist = length(uSpotPos - p); E += spotIrradianceNoShadow(p, l) * max(l.y, 0.0) * spotShadow(p, dist, shadowSamples); }
+  E += uSkyIrr * floorAO(p) + laserIrradiance(p) + causticIrradiance(p.xz);
+  return uFloorAlbedo / PI * E;
+}
+// Floor seen indirectly (exit/reflection rays from the stone, or floor reflections): no further stone tracing.
+vec3 floorSecondary(vec3 p, vec3 d) {
+  float F = fresnelDielectric(max(dot(-d, vec3(0.0, 1.0, 0.0)), 0.0), 1.0, 1.6);
+  vec3 rr = reflect(d, vec3(0.0, 1.0, 0.0));
+  return floorDiffuse(p, 1) + F * (skyRadiance(rr, 2.5) + spotDiskRadiance(p, rr) + lasersRadiance(p, rr));
+}
+vec3 envRadiance(vec3 p, vec3 d) {
+  if (d.y < -1e-4) { float t = -p.y / d.y; return floorSecondary(p + d * t, d); }
+  return skyRadiance(d, 0.0) + spotDiskRadiance(p, d) + lasersRadiance(p, d);
+}
+vec3 traceDiamond(vec3 ro, vec3 rd);
+// Floor seen directly by the camera: diffuse light + Fresnel mirror reflection (which may hit the stone).
+vec3 floorPrimary(vec3 p, vec3 d) {
+  float F = fresnelDielectric(max(dot(-d, vec3(0.0, 1.0, 0.0)), 0.0), 1.0, 1.6);
+  vec3 rr = reflect(d, vec3(0.0, 1.0, 0.0)); vec3 o = p + rr * 1e-4; float t; vec3 n;
+  vec3 envR = diamondEntry(o, rr, t, n) ? traceDiamond(o, rr) : (skyRadiance(rr, 2.5) + spotDiskRadiance(p, rr) + lasersRadiance(p, rr));
+  return floorDiffuse(p, 4) + F * envR;
+}
+// Eye path: Fresnel split at the first facet, then per-wavelength refraction with dispersion, TIR bounces, Beer attenuation.
+vec3 traceDiamond(vec3 ro, vec3 rd) {
+  float t; vec3 N;
+  if (!diamondEntry(ro, rd, t, N)) return vec3(0.0);
+  vec3 p = ro + rd * t;
+  float cosI = dot(-rd, N);
+  vec3 Lr = envRadiance(p, reflect(rd, N));
+  vec3 col = vec3(0.0);
+  for (int c = 0; c < 3; c++) {
+    float n = uIOR[c];
+    float R = fresnelDielectric(cosI, 1.0, n);
+    col[c] += R * Lr[c];
+    vec3 d = refract(rd, N, 1.0 / n);
+    vec3 o = p + d * (1e-4 * uR);
+    float att = 1.0 - R;
+    for (int b = 0; b < 12; b++) {
+      float te; vec3 Ne;
+      if (!diamondExit(o, d, te, Ne)) break;
+      att *= exp(-uBeer[c] * te);
+      vec3 q = o + d * te;
+      float r = fresnelDielectric(dot(d, Ne), n, 1.0);
+      if (r >= 1.0) { d = reflect(d, Ne); o = q + d * (1e-4 * uR); }
+      else { vec3 Le = envRadiance(q, refract(d, -Ne, n)); col[c] += att * (1.0 - r) * Le[c]; break; }
+    }
+  }
+  return col;
+}
+// in-scattered laser radiance along the view ray: analytic integral of the Gaussian beam over the visible segment
+float erfApprox(float x) { float s = sign(x); x = abs(x); float t = 1.0 / (1.0 + 0.3275911 * x);
+  float y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp(-x * x); return s * y; }
+vec3 laserHaze(vec3 ro, vec3 rd, float tHit) {
+  vec3 col = vec3(0.0);
+  if (uHaze <= 0.0 || uLasersOn < 0.5) return col;
+  float w = uBeamW, w2 = w * w;
+  for (int i = 0; i < 3; i++) {
+    vec3 e = uLaserDir[i]; vec3 w0 = ro - uLaserPos[i];
+    float b = dot(rd, e); float sinf = sqrt(max(1.0 - b * b, 1e-8));
+    float d0 = dot(w0, rd), e0 = dot(w0, e);
+    float L = uLaserLen[i];
+    // visible portion of the beam along this ray: s(t) in [0, L], t in [0, tHit]
+    float ta = 0.0, tb = tHit;
+    if (abs(b) > 1e-5) { float t1 = -e0 / b, t2 = (L - e0) / b; ta = max(ta, min(t1, t2)); tb = min(tb, max(t1, t2)); }
+    else if (e0 < 0.0 || e0 > L) continue;
+    if (tb <= ta) continue;
+    float tca = clamp((b * e0 - d0) / max(1.0 - b * b, 1e-4), ta, tb);
+    vec3 dv = (ro + rd * tca) - (uLaserPos[i] + e * (e0 + b * tca));
+    float rho2 = dot(dv, dv);
+    if (rho2 > 9.0 * w2) continue;
+    float halfLen = 3.0 * w / sinf;
+    ta = max(ta, tca - halfLen); tb = min(tb, tca + halfLen);
+    if (tb <= ta) continue;
+    float k = sqrt(2.0) * sinf / w;
+    float integral = uLaserI0 * exp(-2.0 * rho2 / w2) * (w / sinf) * sqrt(PI / 2.0) * 0.5 * (erfApprox(k * (tb - tca)) - erfApprox(k * (ta - tca)));
+    col += uLaserColor[i] * uHaze * integral * (1.0 / (4.0 * PI));
+  }
+  return col;
+}
+// in-scattered spotlight cone: jittered quadrature along the view ray inside the cone, with a volumetric shadow test
+vec3 spotHaze(vec3 ro, vec3 rd, float tHit) {
+  if (uHaze <= 0.0 || uSpotOn < 0.5) return vec3(0.0);
+  vec3 a = uSpotAxis; float H = uSpotPos.y; float ct = cos(uSpotCone);
+  vec3 cc = uSpotPos + a * (H * 0.5); float rad = sqrt(H * H * 0.25 + H * H * (1.0 - ct * ct) / (ct * ct));
+  vec3 oc = ro - cc; float b = dot(oc, rd); float c = dot(oc, oc) - rad * rad; float h = b * b - c;
+  if (h < 0.0) return vec3(0.0);
+  h = sqrt(h); float t0 = max(-b - h, 0.0), t1 = min(-b + h, tHit);
+  if (t1 <= t0) return vec3(0.0);
+  float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233)) + uFrame * 0.618) * 43758.5453);
+  vec3 acc = vec3(0.0); float n = 14.0; float dt = (t1 - t0) / n; vec3 l;
+  for (int i = 0; i < 14; i++) {
+    float t = t0 + (float(i) + jitter) * dt; vec3 x = ro + rd * t;
+    vec3 v = x - uSpotPos; float s = dot(v, a);
+    if (s < 0.0 || s > H) continue;
+    if (dot(v, v) * ct * ct > s * s) continue;
+    vec3 E = spotIrradianceNoShadow(x, l);
+    if (diamondOccluded(x, normalize(uSpotPos - x), 1e9)) continue;
+    acc += E;
+  }
+  return acc * (uHaze * dt / n) * (1.0 / (4.0 * PI));
+}
+vec3 aces(vec3 x) { return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0); }
+void main() {
+  vec2 uv = (gl_FragCoord.xy / uRes) * 2.0 - 1.0; uv.x *= uRes.x / uRes.y;
+  vec3 rd = normalize(uCamFwd + uv.x * uTanHalfFov * uCamRight + uv.y * uTanHalfFov * uCamUp);
+  vec3 ro = uCamPos;
+  float tD; vec3 nD; bool hitD = diamondEntry(ro, rd, tD, nD);
+  float tF = (rd.y < -1e-5) ? (-ro.y / rd.y) : 1e30;
+  vec3 col; float tHit;
+  if (hitD && tD < tF) { tHit = tD; col = traceDiamond(ro, rd); }
+  else if (tF < 1e29) { tHit = tF; col = floorPrimary(ro + rd * tF, rd); }
+  else { tHit = 1e30; col = skyRadiance(rd, 0.0) + spotDiskRadiance(ro, rd) + lasersRadiance(ro, rd); }
+  col += laserHaze(ro, rd, tHit) + spotHaze(ro, rd, tHit);
+  col = aces(col * uExposure);
+  outColor = vec4(pow(col, vec3(1.0 / 2.2)), 1.0);
+}`;
+
+const mainProg = program(MAIN_VS, MAIN_FS, 'main');
+const lightProg = program(LIGHT_VS, LIGHT_FS, 'light');
+const accProg = program(ACC_VS, ACC_FS, 'acc');
+
+// ---------------------------------------------------------------- resources
+function makeTarget(fmt) {
+  const tex = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, MAP, MAP);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fbo = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  return { tex, fbo };
+}
+const splat = makeTarget(gl.RGBA16F), accum = [makeTarget(gl.RGBA16F), makeTarget(gl.RGBA16F)];
+let accIdx = 0;
+const emptyVAO = gl.createVertexArray();
+const lightVAO = gl.createVertexArray(); const lightBuf = gl.createBuffer();
+gl.bindVertexArray(lightVAO); gl.bindBuffer(gl.ARRAY_BUFFER, lightBuf);
+gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 1, gl.FLOAT, false, 0, 0);
+let lightVertexCount = 0;
+function rebuildLightSamples() {
+  const total = Math.round(state.samples * 1e6);
+  const lasersOn = state.lasersOn, spotOn = state.spotOn;
+  let perLaser = 0, spot = 0;
+  if (lasersOn && spotOn) { perLaser = Math.round(total * 0.4 / 3); spot = total - 3 * perLaser; }
+  else if (lasersOn) perLaser = Math.round(total / 3); else spot = total;
+  lightVertexCount = 2 * (3 * perLaser + spot);
+  const arr = new Float32Array(lightVertexCount); for (let i = 0; i < lightVertexCount; i++) arr[i] = i;
+  gl.bindBuffer(gl.ARRAY_BUFFER, lightBuf); gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+  return { perLaser, spot };
+}
+let lightCounts = rebuildLightSamples();
+
+// ---------------------------------------------------------------- uniforms
+const A = (arr) => new Float32Array(arr);
+let frame = 0, simTime = 0, clearAccum = true, accumEmpty = false;
+const model = { rot: new Float32Array(9), rotInv: new Float32Array(9), center: [0, CENTER_Y, 0] };
+function updateModel() {
+  const spin = rotY(simTime * state.speed);
+  const tilt = m3mul(rotY(CAM_DEFAULTS.az), m3mul(rotX(state.tilt * Math.PI / 180), spin));
+  model.rot = tilt; model.rotInv = m3T(tilt);
+  model.center = [0, CENTER_Y + 0.0025 * Math.sin(simTime * 0.9), 0];
+}
+const planeTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_2D, planeTex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, GEOM.n, 1, 0, gl.RGBA, gl.FLOAT, GEOM.planes);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+function setCommonUniforms(u) {
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, planeTex); gl.uniform1i(u.uPlaneTex, 0);
+  gl.uniform3fv(u.uCenter, model.center); gl.uniform1f(u.uRadius, GEOM.radius * DIAMOND_R); gl.uniform1f(u.uLocalR, GEOM.radius); gl.uniform1f(u.uR, DIAMOND_R);
+  gl.uniformMatrix3fv(u.uRotInv, false, model.rotInv);
+  gl.uniform3fv(u.uIOR, A(IOR)); gl.uniform3fv(u.uIORLaser, A(LASERS.map((l) => l.ior)));
+  const tint = state.tint; gl.uniform3fv(u.uBeer, A([tint * 5, tint * 14, tint * 30]));
+  const spotPos = [0, model.center[1] + SPOT_HEIGHT, 0]; const axis = v3.norm(v3.sub(model.center, spotPos));
+  const e1 = v3.norm(v3.cross(axis, [0, 0, 1])); const e2 = v3.cross(axis, e1);
+  gl.uniform3fv(u.uSpotPos, A(spotPos)); gl.uniform3fv(u.uSpotAxis, A(axis)); gl.uniform3fv(u.uSpotE1, A(e1)); gl.uniform3fv(u.uSpotE2, A(e2));
+  gl.uniform3fv(u.uSpotColor, A(hexToRgb(state.spotColor))); gl.uniform1f(u.uSpotL, state.spotIntensity); gl.uniform1f(u.uSpotCone, state.spotCone * Math.PI / 180);
+  gl.uniform1f(u.uSpotDiskR, state.spotSize / 100); gl.uniform1f(u.uSpotOn, state.spotOn ? 1 : 0);
+  gl.uniform3fv(u.uLaserPos, A(LASERS.flatMap((l) => l.pos)));
+  gl.uniform3fv(u.uLaserDir, A(LASERS.flatMap((l) => l.dir))); gl.uniform3fv(u.uLaserColor, A(LASERS.flatMap((l) => l.color)));
+  gl.uniform3fv(u.uLaserE1, A(LASERS.flatMap((l) => l.e1))); gl.uniform3fv(u.uLaserE2, A(LASERS.flatMap((l) => l.e2)));
+  gl.uniform1fv(u.uLaserLen, A(LASERS.map((l) => l.len)));
+  gl.uniform1f(u.uLaserI0, state.laserPower * 0.5); gl.uniform1f(u.uBeamW, state.beamW / 1000); gl.uniform1f(u.uBeamDiv, state.beamDiv * Math.PI / 180);
+  gl.uniform1f(u.uLasersOn, state.lasersOn ? 1 : 0);
+}
+// visible beam length: where the beam axis is first stopped (stone or floor)
+function updateLaserLens() {
+  const r = GEOM.radius * DIAMOND_R * 1.02;
+  for (const l of LASERS) {
+    const oc = v3.sub(l.pos, model.center); const b = v3.dot(oc, l.dir); const c = v3.dot(oc, oc) - r * r; const h = b * b - c;
+    let len = (l.dir[1] < -1e-6) ? -l.pos[1] / l.dir[1] : 1e9;
+    if (h > 0 && -b - Math.sqrt(h) > 0) len = Math.min(len, -b - Math.sqrt(h));
+    l.len = len;
+  }
+}
+// sky irradiance on an up-facing surface (numeric integral of skyRadiance)
+function skyIrradiance() {
+  let E = [0, 0, 0]; const N = 48, M = 24;
+  for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) {
+    const th = Math.PI / 2 * (i + 0.5) / N, ph = 2 * Math.PI * (j + 0.5) / M;
+    const d = [Math.sin(th) * Math.cos(ph), Math.cos(th), Math.sin(th) * Math.sin(ph)];
+    const up = smooth(-0.1, 0.8, d[1]); const base = 0.45 + 0.55 * up;
+    let lights = 0; for (const l of SKY_LIGHTS) lights += smooth(Math.cos(l.r * Math.PI / 180), Math.cos(l.r * 0.7 * Math.PI / 180), v3.dot(d, v3.norm(l.d))) * l.L;
+    const L = (base + lights) * state.ambient * AMB;
+    const dw = Math.sin(th) * (Math.PI / 2 / N) * (2 * Math.PI / M);
+    E = E.map((x) => x + L * Math.cos(th) * dw);
+  }
+  return E;
+}
+const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };  // matches GLSL smoothstep incl. reversed edges
+
+// ---------------------------------------------------------------- render
+let W = 1, H = 1, dpr = 1;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2) * state.resolution;
+  W = Math.max(1, Math.round(canvas.clientWidth * dpr)); H = Math.max(1, Math.round(canvas.clientHeight * dpr));
+  if (canvas.width !== W || canvas.height !== H) { canvas.width = W; canvas.height = H; }
+}
+function render() {
+  updateModel(); updateLaserLens();
+  const anyLight = state.lasersOn || state.spotOn;
+  const alpha = state.paused ? 0.04 : 0.3;
+  if (anyLight) {
+    gl.bindFramebuffer(gl.FRAMEBUFFER, splat.fbo); gl.viewport(0, 0, MAP, MAP); gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.useProgram(lightProg.p); const u = lightProg.u; setCommonUniforms(u);
+    gl.uniform1f(u.uSeed, (frame % 65536) + 0.5); gl.uniform1i(u.uSamplesPerLaser, lightCounts.perLaser); gl.uniform1i(u.uSpotSamples, lightCounts.spot);
+    const h = 2 * MAP_HALF / MAP;
+    gl.uniform1f(u.uMapHalf, MAP_HALF); gl.uniform1f(u.uPointSize, 9); gl.uniform1f(u.uKernelSigma, KERNEL_SIGMA);
+    gl.uniform1f(u.uKernelNorm, 1 / (2 * Math.PI * KERNEL_SIGMA * KERNEL_SIGMA * h * h));
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    gl.bindVertexArray(lightVAO); gl.drawArrays(gl.POINTS, 0, lightVertexCount);
+    gl.disable(gl.BLEND);
+    if (clearAccum) { gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); for (const a of accum) { gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); } clearAccum = false; gl.bindFramebuffer(gl.FRAMEBUFFER, splat.fbo); }
+    accumEmpty = false;
+    const src = accum[accIdx], dst = accum[1 - accIdx]; accIdx = 1 - accIdx;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo); gl.viewport(0, 0, MAP, MAP);
+    gl.useProgram(accProg.p); gl.bindVertexArray(emptyVAO);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, splat.tex); gl.uniform1i(accProg.u.uCur, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, src.tex); gl.uniform1i(accProg.u.uPrev, 1);
+    gl.uniform1f(accProg.u.uAlpha, alpha); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  } else if (!accumEmpty) {   // no lights: make sure stale caustics are not shown
+    for (const a of accum) { gl.bindFramebuffer(gl.FRAMEBUFFER, a.fbo); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, splat.fbo); gl.clearBufferfv(gl.COLOR, 0, [0, 0, 0, 0]); accumEmpty = true; clearAccum = false;
+  }
+  // camera pass
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  gl.useProgram(mainProg.p); const m = mainProg.u; setCommonUniforms(m);
+  const target = [model.center[0], model.center[1] - 0.016, model.center[2]];   // frame the stone together with its shadow
+  const cp = [target[0] + Math.cos(cam.el) * Math.cos(cam.az) * cam.dist, target[1] + Math.sin(cam.el) * cam.dist, target[2] + Math.cos(cam.el) * Math.sin(cam.az) * cam.dist];
+  const fwd = v3.norm(v3.sub(target, cp)); const right = v3.norm(v3.cross(fwd, [0, 1, 0])); const up = v3.cross(right, fwd);
+  gl.uniform2f(m.uRes, W, H); gl.uniform3fv(m.uCamPos, A(cp)); gl.uniform3fv(m.uCamRight, A(right)); gl.uniform3fv(m.uCamUp, A(up)); gl.uniform3fv(m.uCamFwd, A(fwd));
+  gl.uniform1f(m.uTanHalfFov, Math.tan(17.5 * Math.PI / 180));
+  gl.uniform1f(m.uAmbient, state.ambient); gl.uniform1f(m.uAMB, AMB); gl.uniform1f(m.uHaze, state.haze * 6); gl.uniform1f(m.uExposure, BASE_EXPOSURE * Math.pow(2, state.exposure)); gl.uniform1f(m.uFrame, frame % 1024);
+  gl.uniform3fv(m.uSkyIrr, A(skyIrradiance())); gl.uniform3fv(m.uFloorAlbedo, A([0.07, 0.072, 0.08])); gl.uniform1f(m.uMapHalf, MAP_HALF);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, accum[1 - accIdx].tex); gl.uniform1i(m.uCaustic, 1);
+  gl.bindVertexArray(emptyVAO); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  frame++;
+}
+
+// ---------------------------------------------------------------- loop
+let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 0;
+let autoRes = true, perfAcc = 0, perfN = 0;   // adaptive resolution: step down while frames are slow (until the user touches the slider)
+const statsEl = document.getElementById('stats');
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.1, (now - last) / 1000); last = now;
+  if (!state.paused) simTime += dt * 1.0;
+  render();
+  fpsAcc += dt; fpsN++;
+  if (fpsAcc > 0.5) { fpsShown = fpsN / fpsAcc; fpsAcc = 0; fpsN = 0; statsEl.textContent = fpsShown.toFixed(0) + ' fps · ' + W + '×' + H + ' · ' + (lightVertexCount / 2 / 1e6).toFixed(2) + ' M rays/frame'; }
+  if (simTime > 2.5) {   // after warm-up: if frames average worse than ~20 ms, step the resolution down once per window
+    perfAcc += dt; perfN++;
+    if (perfAcc > 1.5) {
+      if (autoRes && perfN > 15 && perfAcc / perfN > 0.020 && state.resolution > 0.5) { state.resolution = Math.max(0.5, Math.round((state.resolution - 0.1) * 100) / 100); resize(); const el = $('resolution'); el.value = state.resolution; el.parentElement.querySelector('output').textContent = fmt('resolution', state.resolution); }
+      perfAcc = 0; perfN = 0;
+    }
+  }
+}
+requestAnimationFrame(loop);
+window.addEventListener('resize', resize); resize();
+
+// ---------------------------------------------------------------- controls: orbit / zoom
+const pointers = new Map(); let pinchDist = 0;
+canvas.addEventListener('pointerdown', (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]); canvas.classList.add('dragging'); if (pointers.size === 2) { const p = [...pointers.values()]; pinchDist = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); } });
+canvas.addEventListener('pointermove', (e) => {
+  if (!pointers.has(e.pointerId)) return;
+  const prev = pointers.get(e.pointerId); pointers.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pointers.size === 1) { cam.az += (e.clientX - prev[0]) * 0.006; cam.el = Math.min(1.45, Math.max(-0.08, cam.el + (e.clientY - prev[1]) * 0.006)); }
+  else if (pointers.size === 2) { const p = [...pointers.values()]; const d = Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1]); if (pinchDist > 0) cam.dist = Math.min(1.2, Math.max(0.04, cam.dist * pinchDist / d)); pinchDist = d; }
+});
+const endPointer = (e) => { pointers.delete(e.pointerId); if (!pointers.size) canvas.classList.remove('dragging'); };
+canvas.addEventListener('pointerup', endPointer); canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('wheel', (e) => { e.preventDefault(); cam.dist = Math.min(1.2, Math.max(0.04, cam.dist * Math.exp(e.deltaY * 0.0012))); }, { passive: false });
+
+// ---------------------------------------------------------------- HUD wiring
+const $ = (id) => document.getElementById(id);
+const fmt = (id, v) => ({ spotCone: v + '°', spotSize: v.toFixed(2) + ' cm', beamW: v.toFixed(2) + ' mm', beamDiv: v.toFixed(2) + '°', tilt: v + '°', samples: v.toFixed(2) + ' M', resolution: Math.round(v * 100) + ' %', exposure: v.toFixed(2) }[id] || Number(v).toFixed(2));
+function bindRange(id, onChange) {
+  const el = $(id), out = el.parentElement.querySelector('output');
+  const apply = () => { if (out) out.textContent = fmt(id, parseFloat(el.value)); };
+  el.addEventListener('input', () => { state[id] = parseFloat(el.value); apply(); onChange && onChange(); });
+  apply();
+}
+bindRange('speed'); bindRange('ambient');
+bindRange('spotIntensity'); bindRange('spotCone'); bindRange('spotSize'); bindRange('haze'); bindRange('laserPower');
+bindRange('beamW'); bindRange('beamDiv'); bindRange('tint'); bindRange('exposure'); bindRange('tilt');
+bindRange('samples', () => { lightCounts = rebuildLightSamples(); clearAccum = true; });
+bindRange('resolution', () => { autoRes = false; resize(); });
+$('spotOn').addEventListener('change', (e) => { state.spotOn = e.target.checked; lightCounts = rebuildLightSamples(); clearAccum = true; });
+$('lasersOn').addEventListener('change', (e) => { state.lasersOn = e.target.checked; lightCounts = rebuildLightSamples(); clearAccum = true; });
+$('spotColor').addEventListener('input', (e) => { state.spotColor = e.target.value; $('spotColor').parentElement.style.background = e.target.value; });
+$('spotColor').parentElement.style.background = state.spotColor;
+const btnPause = $('btnPause'), btnSettings = $('btnSettings'), settings = $('settings');
+function setPaused(p) { state.paused = p; btnPause.textContent = p ? '▶' : '❚❚'; btnPause.classList.toggle('active', p); btnPause.setAttribute('aria-label', p ? 'Resume' : 'Pause'); }
+function toggleSettings(force) { const hide = force !== undefined ? !force : !settings.classList.contains('hidden'); settings.classList.toggle('hidden', hide); btnSettings.classList.toggle('active', !hide); }
+function resetAll() {
+  Object.assign(state, DEFAULTS); Object.assign(cam, CAM_DEFAULTS); simTime = 0; setPaused(false);
+  for (const id of Object.keys(DEFAULTS)) { const el = $(id); if (el.type === 'checkbox') el.checked = state[id]; else el.value = state[id]; el.dispatchEvent(new Event(el.type === 'checkbox' ? 'change' : 'input')); }
+  autoRes = true;
+  clearAccum = true;
+}
+btnPause.addEventListener('click', () => setPaused(!state.paused));
+btnSettings.addEventListener('click', () => toggleSettings());
+$('btnReset').addEventListener('click', resetAll);
+window.addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT' && e.target.type !== 'range' && e.target.type !== 'checkbox') return;   // colour pickers keep their own keys
+  if (e.code === 'Space') { e.preventDefault(); setPaused(!state.paused); }
+  else if (e.key === 'r' || e.key === 'R') resetAll();
+  else if (e.key === 's' || e.key === 'S') toggleSettings();
+});
+</script>
+</body>
+</html>

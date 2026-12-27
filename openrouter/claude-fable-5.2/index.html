@@ -1,0 +1,1348 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>Brilliant — real-time ray-traced diamond</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 2h8l3 4-7 8-7-8z' fill='%23bfe6ff'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: dark;
+    --glass: rgba(13, 15, 19, .74);
+    --line: rgba(255, 255, 255, .09);
+    --txt: #e8ecf2;
+    --dim: #8a92a0;
+    --acc: #a8dcff;
+    --track: rgba(255, 255, 255, .15);
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; overscroll-behavior: none; }
+  body { font: 12px/1.35 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif; color: var(--txt); -webkit-font-smoothing: antialiased; }
+  #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; outline: none; }
+  #view.drag { cursor: grabbing; }
+
+  .hud { position: fixed; top: max(12px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); width: 292px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); display: flex; flex-direction: column; gap: 8px; z-index: 2; -webkit-tap-highlight-color: transparent; }
+  .bar, .panel { background: var(--glass); -webkit-backdrop-filter: blur(16px) saturate(1.25); backdrop-filter: blur(16px) saturate(1.25); border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 10px 34px rgba(0, 0, 0, .5); }
+  .bar { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 11px; flex: none; user-select: none; -webkit-user-select: none; }
+  .brand { display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1; }
+  .brand svg { flex: none; }
+  .brand b { font-weight: 600; letter-spacing: .14em; font-size: 10.5px; text-transform: uppercase; }
+  .brand span { color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+  .ib { appearance: none; border: 0; background: transparent; color: var(--txt); width: 30px; height: 30px; border-radius: 8px; display: grid; place-items: center; cursor: pointer; flex: none; padding: 0; transition: background .12s, color .12s; }
+  .ib:hover { background: rgba(255, 255, 255, .09); }
+  .ib:active { background: rgba(255, 255, 255, .16); }
+  .ib[aria-pressed="true"], .ib[aria-expanded="true"] { color: var(--acc); background: rgba(168, 220, 255, .11); }
+  .ib svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  :focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+  .panel { padding: 4px 12px 10px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; min-height: 0; }
+  .panel[hidden] { display: none; }
+  .panel { animation: pop .16s ease-out; }
+  @keyframes pop { from { opacity: 0; transform: translateY(-4px); } }
+  .panel h2 { margin: 10px 0 3px; font-size: 9.5px; font-weight: 600; letter-spacing: .16em; text-transform: uppercase; color: var(--dim); display: flex; align-items: center; gap: 8px; }
+  .panel h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  .row { display: grid; grid-template-columns: 68px minmax(0, 1fr) 50px; align-items: center; column-gap: 8px; min-height: 26px; }
+  .row > label, .row > .k { color: #c3c9d3; white-space: nowrap; }
+  .row output { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; white-space: nowrap; font-size: 11px; }
+  .row .grp { display: flex; align-items: center; gap: 6px; min-width: 0; grid-column: 2 / 4; }
+  .row .grp .sp { flex: 1; }
+
+  input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 20px; margin: 0; background: transparent; cursor: pointer; min-width: 0; }
+  input[type=range]::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: linear-gradient(to right, var(--acc) var(--p, 50%), var(--track) var(--p, 50%)); }
+  input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4.5px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 0 0 3px rgba(0, 0, 0, .28), 0 1px 3px rgba(0, 0, 0, .6); }
+  input[type=range]::-moz-range-track { height: 3px; border-radius: 2px; background: var(--track); }
+  input[type=range]::-moz-range-progress { height: 3px; border-radius: 2px; background: var(--acc); }
+  input[type=range]::-moz-range-thumb { width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 0; box-shadow: 0 0 0 3px rgba(0, 0, 0, .28); }
+  input[type=range]:disabled { opacity: .35; cursor: default; }
+
+  .sw { position: relative; display: inline-block; width: 30px; height: 18px; flex: none; }
+  .sw input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .sw i { position: absolute; inset: 0; border-radius: 9px; background: var(--track); transition: background .15s; pointer-events: none; }
+  .sw i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .15s; box-shadow: 0 1px 2px rgba(0, 0, 0, .5); }
+  .sw input:checked + i { background: #5fb6ee; }
+  .sw input:checked + i::after { transform: translateX(12px); }
+  .sw input:focus-visible + i { outline: 2px solid var(--acc); outline-offset: 2px; }
+
+  input[type=color] { -webkit-appearance: none; appearance: none; width: 30px; height: 18px; padding: 0; border: 1px solid rgba(255, 255, 255, .28); border-radius: 5px; background: none; cursor: pointer; flex: none; overflow: hidden; }
+  input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+  input[type=color]::-webkit-color-swatch { border: 0; }
+  input[type=color]::-moz-color-swatch { border: 0; }
+  input[type=color]:disabled { opacity: .35; cursor: default; }
+
+  .chip { appearance: none; font: inherit; font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--dim); background: transparent; border: 1px solid var(--line); border-radius: 999px; height: 20px; padding: 0 7px 0 6px; display: inline-flex; align-items: center; gap: 4px; cursor: pointer; flex: none; transition: color .12s, border-color .12s, background .12s; }
+  .chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--c); opacity: .3; transition: opacity .12s, box-shadow .12s; }
+  .chip[aria-pressed="true"] { color: var(--txt); border-color: color-mix(in srgb, var(--c) 55%, transparent); background: color-mix(in srgb, var(--c) 10%, transparent); }
+  .chip[aria-pressed="true"]::before { opacity: 1; box-shadow: 0 0 7px var(--c); }
+  .chip:disabled { opacity: .4; cursor: default; }
+
+  select { appearance: none; -webkit-appearance: none; font: inherit; color: var(--txt); background: rgba(255, 255, 255, .07) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M.5.5 4 4 7.5.5' fill='none' stroke='%23aab' stroke-width='1.2'/%3E%3C/svg%3E") no-repeat right 8px center; border: 1px solid var(--line); border-radius: 6px; height: 22px; padding: 0 22px 0 8px; cursor: pointer; }
+  select option { background: #15181d; }
+
+  .foot { margin-top: 9px; padding-top: 8px; border-top: 1px solid var(--line); color: var(--dim); font-size: 10.5px; line-height: 1.5; display: flex; flex-wrap: wrap; gap: 3px 10px; }
+  .foot span { white-space: nowrap; }
+  kbd { font: inherit; font-size: 10px; padding: 0 4px; margin-right: 2px; border: 1px solid var(--line); border-radius: 4px; color: #c3c9d3; }
+
+  #hint { position: fixed; left: 50%; bottom: max(14px, env(safe-area-inset-bottom)); transform: translateX(-50%); padding: 6px 12px; border-radius: 999px; background: var(--glass); border: 1px solid var(--line); color: var(--dim); font-size: 11px; white-space: nowrap; pointer-events: none; transition: opacity .6s; z-index: 1; }
+  #hint.off { opacity: 0; }
+  #fail { position: fixed; inset: 0; display: grid; place-items: center; padding: 24px; text-align: center; z-index: 5; background: #000; color: #c9d1dc; font-size: 14px; line-height: 1.6; }
+  #fail[hidden] { display: none; }
+  #fail div { max-width: 460px; }
+  #fail b { display: block; font-size: 16px; color: #fff; margin-bottom: 6px; }
+
+  @media (max-width: 560px) {
+    .hud { width: auto; right: max(12px, env(safe-area-inset-right)); }
+    /* phones: settings dock to the bottom so the stone stays in view while adjusting */
+    .panel { position: fixed; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom)); max-height: 42vh; max-height: 42dvh; }
+    #hint { display: none; }
+  }
+  @media (pointer: coarse) {
+    /* fingers: larger targets */
+    .ib { width: 38px; height: 38px; }
+    .ib svg { width: 18px; height: 18px; }
+    .row { min-height: 34px; }
+    input[type=range] { height: 32px; }
+    input[type=range]::-webkit-slider-thumb { width: 18px; height: 18px; margin-top: -7.5px; }
+    input[type=range]::-moz-range-thumb { width: 18px; height: 18px; }
+    .sw { width: 38px; height: 22px; }
+    .sw i { border-radius: 11px; }
+    .sw i::after { width: 18px; height: 18px; }
+    .sw input:checked + i::after { transform: translateX(16px); }
+    input[type=color] { width: 38px; height: 22px; }
+    .chip { height: 26px; padding: 0 9px 0 8px; }
+    select { height: 28px; }
+  }
+  @media (prefers-reduced-motion: reduce) { .sw i, .sw i::after, .ib, .chip { transition: none; } .panel { animation: none; } }
+</style>
+</head>
+<body>
+<canvas id="view" tabindex="0" aria-label="Ray-traced diamond scene. Drag to orbit, scroll or pinch to zoom, arrow keys to orbit."></canvas>
+
+<div class="hud" id="hud">
+  <div class="bar" role="toolbar" aria-label="Scene controls">
+    <div class="brand">
+      <svg width="15" height="15" viewBox="0 0 16 16" aria-hidden="true"><path d="M4.2 2.2h7.6l3 3.9L8 14 1.2 6.1z" fill="none" stroke="#a8dcff" stroke-width="1.2" stroke-linejoin="round"/><path d="M1.2 6.1h13.6M5.6 6.1 8 14l2.4-7.9M4.2 2.2l1.4 3.9L8 2.2l2.4 3.9 1.4-3.9" fill="none" stroke="#a8dcff" stroke-width=".8" stroke-linejoin="round" opacity=".7"/></svg>
+      <b>Brilliant</b>
+      <span id="stat" aria-live="off">starting…</span>
+    </div>
+    <button class="ib" id="btnPause" type="button" aria-pressed="false" aria-label="Pause rotation" title="Pause / resume rotation (Space)">
+      <svg viewBox="0 0 16 16" id="icoPause"><path d="M5.5 3.5v9M10.5 3.5v9"/></svg>
+    </button>
+    <button class="ib" id="btnReset" type="button" aria-label="Reset scene and camera" title="Reset scene and camera (R)">
+      <svg viewBox="0 0 16 16"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M2.6 2.4v3h3"/></svg>
+    </button>
+    <button class="ib" id="btnSettings" type="button" aria-expanded="true" aria-controls="panel" aria-label="Settings" title="Show / hide settings (S)">
+      <svg viewBox="0 0 16 16"><path d="M2 4.5h6M11.5 4.5H14M2 11.5h2.5M8 11.5h6"/><circle cx="9.7" cy="4.5" r="1.7"/><circle cx="6.2" cy="11.5" r="1.7"/></svg>
+    </button>
+  </div>
+
+  <div class="panel" id="panel" role="group" aria-label="Settings">
+    <h2>Motion</h2>
+    <div class="row"><label for="speed">Rotation</label><input type="range" id="speed" data-key="speed" min="-90" max="90" step="1"><output for="speed"></output></div>
+    <div class="row"><label for="tilt">Tilt</label><input type="range" id="tilt" data-key="tilt" min="0" max="45" step="1"><output for="tilt"></output></div>
+
+    <h2>Light</h2>
+    <div class="row"><label for="ambient">Ambient</label><input type="range" id="ambient" data-key="ambient" min="0" max="1" step="0.01"><output for="ambient"></output></div>
+    <div class="row"><label for="spotOn">Spotlight</label><div class="grp"><span class="sw"><input type="checkbox" role="switch" id="spotOn" data-key="spotOn"><i></i></span><span class="sp"></span><input type="color" id="spotColor" data-key="spotColor" aria-label="Spotlight colour" title="Spotlight colour"></div></div>
+    <div class="row"><label for="spotPower">Intensity</label><input type="range" id="spotPower" data-key="spotPower" min="0" max="3" step="0.05"><output for="spotPower"></output></div>
+    <div class="row"><label for="cone">Cone</label><input type="range" id="cone" data-key="cone" min="6" max="40" step="1"><output for="cone"></output></div>
+
+    <h2>Lasers</h2>
+    <div class="row"><label for="lasersOn">Beams</label><div class="grp"><span class="sw"><input type="checkbox" role="switch" id="lasersOn" data-key="lasersOn"><i></i></span><span class="sp"></span>
+      <button class="chip" type="button" data-laser="0" style="--c:#ff3b30" aria-pressed="true" title="Red laser, 650 nm">650</button>
+      <button class="chip" type="button" data-laser="1" style="--c:#2bff5a" aria-pressed="true" title="Green laser, 532 nm">532</button>
+      <button class="chip" type="button" data-laser="2" style="--c:#3d7bff" aria-pressed="true" title="Blue laser, 450 nm">450</button></div></div>
+    <div class="row"><label for="laserPower">Power</label><input type="range" id="laserPower" data-key="laserPower" min="0" max="2" step="0.05"><output for="laserPower"></output></div>
+    <div class="row"><label for="haze">Haze</label><input type="range" id="haze" data-key="haze" min="0" max="1" step="0.01"><output for="haze"></output></div>
+
+    <h2>Diamond</h2>
+    <div class="row"><label for="density">Absorption</label><input type="range" id="density" data-key="density" min="0" max="2" step="0.02"><output for="density"></output></div>
+    <div class="row"><label for="tint">Body tint</label><div class="grp"><input type="color" id="tint" data-key="tint" title="Colour transmitted through one girdle diameter at absorption 1"><span class="sp"></span><span class="k" style="color:var(--dim);font-size:10.5px" id="iorNote"></span></div></div>
+
+    <h2>Render</h2>
+    <div class="row"><label for="exposure">Exposure</label><input type="range" id="exposure" data-key="exposure" min="-3" max="3" step="0.1"><output for="exposure"></output></div>
+    <div class="row"><label for="quality">Quality</label><div class="grp"><select id="quality" data-key="quality"><option value="auto">Auto</option><option value="high">High</option><option value="medium">Balanced</option><option value="low">Fast</option></select><span class="sp"></span><output id="resNote" style="text-align:right"></output></div></div>
+
+    <div class="foot">
+      <span><kbd>drag</kbd><kbd>← →</kbd>orbit</span><span><kbd>wheel</kbd><kbd>+ −</kbd>zoom</span>
+      <span><kbd>Space</kbd>pause</span><span><kbd>R</kbd>reset</span><span><kbd>S</kbd>settings</span><span><kbd>L</kbd>lasers</span>
+    </div>
+  </div>
+</div>
+<div id="hint">Drag to orbit · scroll or pinch to zoom</div>
+<div id="fail" hidden><div><b>Can't start the renderer</b><span id="failMsg"></span></div></div>
+
+<script>
+'use strict';
+(() => {
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+  const PI = Math.PI, D2R = PI / 180;
+  const clamp = (x, a, b) => Math.min(b, Math.max(a, x));
+  const canvas = $('#view');
+
+  function fail(msg) {
+    $('#failMsg').textContent = msg;
+    $('#fail').hidden = false;
+    $('#stat').textContent = 'unavailable';
+    throw new Error(msg);
+  }
+
+  /* ───────────────────────── scene constants (units: girdle radius = 1) ───────────────────────── */
+  const GEM_C = [0, 2.3, 0];                 // gem pivot (girdle centre) in world space; floor is y = 0
+  const LAMP = { pos: [0, 11, 0], r: 0.4, I0: 470 };   // top spotlight: disc radius, on-axis radiant intensity at 1×
+  const ALBEDO = 3 / 7;                      // Lambertian floor; 3/7 makes it meet the overcast sky seamlessly at the horizon
+  const WARP = 6;                            // light-map warp: uv = q / (WARP + |q|) maps the whole floor into a disc
+  const LIGHT_RES = 2048;
+  const LAMBDA = [0.650, 0.532, 0.450];      // µm — the three spectral lines carried by R, G, B
+  // Sellmeier dispersion for diamond (Peter 1923): n² = 1 + 0.3306λ²/(λ²−0.175²) + 4.3356λ²/(λ²−0.106²)
+  const IOR = LAMBDA.map(l => { const l2 = l * l; return Math.sqrt(1 + 0.3306 * l2 / (l2 - 0.030625) + 4.3356 * l2 / (l2 - 0.011236)); });
+  const LASER = { w: 0.075, P0: 12, N: 64 };   // Gaussian 1/e² radius, beam power at 1×, photons per side
+  const HAZE_SIGMA = 0.06;                   // scattering coefficient per unit length at haze = 1
+  const MAX_PB = 12;                         // most internal bounces the photon tracer will follow
+  // photon lattice per side, photon bounces, camera-path bounces, haze-line stride
+  const TIERS = { high: { n: 256, pb: 9, vb: 24, ls: 2 }, medium: { n: 192, pb: 8, vb: 14, ls: 2 }, low: { n: 128, pb: 6, vb: 8, ls: 4 } };
+
+  const v3 = {
+    sub: (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]],
+    add: (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]],
+    mul: (a, s) => [a[0] * s, a[1] * s, a[2] * s],
+    dot: (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2],
+    cross: (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
+    norm: a => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }
+  };
+
+  /* ───────────────────────── round brilliant: 57 facets + culet as half-spaces, ∩ unit girdle cylinder ───────────────────────── */
+  function buildGem() {
+    const o = { table: 0.57, crownDeg: 34.5, pavDeg: 40.75, girdle: 0.03, star: 0.5, lower: 0.76, culet: 0.02 };
+    const A8 = PI / 4, A16 = PI / 8;
+    const tc = Math.tan(o.crownDeg * D2R), tp = Math.tan(o.pavDeg * D2R), g = o.girdle;
+    const pt = (az, r, y) => [r * Math.cos(az), y, r * Math.sin(az)];
+    const planes = [];
+    const push = (n, p) => {
+      const l = Math.hypot(n[0], n[1], n[2]);
+      let a = n[0] / l, b = n[1] / l, c = n[2] / l, d = a * p[0] + b * p[1] + c * p[2];
+      if (d < 0) { a = -a; b = -b; c = -c; d = -d; }             // the origin is interior, so outward normals have d > 0
+      planes.push(a, b, c, d);
+    };
+    const tri = (p, q, r) => push(v3.cross(v3.sub(q, p), v3.sub(r, p)), p);
+    const yT = g + (1 - o.table) * tc;                                              // table height
+    const rS = o.table * Math.cos(A16) + o.star * (1 - o.table * Math.cos(A16));    // star tips, on the bezel planes
+    const yS = g + tc * (1 - rS * Math.cos(A16));
+    const rQ = 1 - o.lower * (1 - o.culet);                                         // lower-girdle tips, on the pavilion mains
+    const yQ = -g - tp * (1 - rQ * Math.cos(A16));
+    const yC = g + tp * (1 - o.culet);                                              // culet depth
+    push([0, 1, 0], [0, yT, 0]);                                                    // table
+    for (let k = 0; k < 8; k++) { const a = k * A8; push([Math.sin(o.crownDeg * D2R) * Math.cos(a), Math.cos(o.crownDeg * D2R), Math.sin(o.crownDeg * D2R) * Math.sin(a)], pt(a, 1, g)); }   // 8 bezel kites
+    for (let k = 0; k < 8; k++) { const a = k * A8; tri(pt(a, o.table, yT), pt(a + A8, o.table, yT), pt(a + A16, rS, yS)); }                                                         // 8 stars
+    for (let k = 0; k < 8; k++) { const a = k * A8, S = pt(a + A16, rS, yS); tri(S, pt(a, 1, g), pt(a + A16, 1, g)); tri(S, pt(a + A16, 1, g), pt(a + A8, 1, g)); }                     // 16 upper girdle
+    for (let k = 0; k < 8; k++) { const a = k * A8, Q = pt(a + A16, rQ, yQ); tri(Q, pt(a, 1, -g), pt(a + A16, 1, -g)); tri(Q, pt(a + A16, 1, -g), pt(a + A8, 1, -g)); }                 // 16 lower girdle
+    for (let k = 0; k < 8; k++) { const a = k * A8; push([Math.sin(o.pavDeg * D2R) * Math.cos(a), -Math.cos(o.pavDeg * D2R), Math.sin(o.pavDeg * D2R) * Math.sin(a)], pt(a, 1, -g)); }   // 8 pavilion mains
+    push([0, -1, 0], [0, -yC, 0]);                                                  // culet
+    return new Float32Array(planes);
+  }
+  const GEM_PLANES = buildGem();
+  const NPL = GEM_PLANES.length / 4;
+
+  /* fixed laser rig: emitter position from azimuth / elevation / range about the gem, aimed at gem centre + offset */
+  const LASERS = [
+    { az: 125, el: 15, R: 70, off: [0, 0.05, 0] },       // 650 nm
+    { az: 245, el: 15, R: 70, off: [0, -0.10, 0] },      // 532 nm
+    { az: 5, el: 15, R: 70, off: [0, 0.12, 0] }          // 450 nm
+  ].map(L => {
+    const ce = Math.cos(L.el * D2R);
+    const o = v3.add(GEM_C, v3.mul([ce * Math.sin(L.az * D2R), Math.sin(L.el * D2R), ce * Math.cos(L.az * D2R)], L.R));
+    const d = v3.norm(v3.sub(v3.add(GEM_C, L.off), o));
+    const u0 = v3.norm(v3.cross(d, [0, 1, 0])), w0 = v3.cross(u0, d);
+    const c = Math.cos(0.47), s = Math.sin(0.47);          // roll the photon lattice off the screen axes
+    return { o, d, u: v3.add(v3.mul(u0, c), v3.mul(w0, s)), v: v3.add(v3.mul(u0, -s), v3.mul(w0, c)) };
+  });
+
+  /* ───────────────────────── state ───────────────────────── */
+  const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const DEFAULTS = {
+    paused: false, speed: reduceMotion ? 6 : 18, tilt: 28,
+    ambient: 0.1, spotOn: true, spotColor: '#ffffff', spotPower: 1, cone: 13,
+    lasersOn: true, laser: [true, true, true], laserPower: 1, haze: 0.4,
+    density: 0.3, tint: '#fff0d2', exposure: 0, quality: 'auto'
+  };
+  const VIEW0 = { az: 35 * D2R, el: 21 * D2R, dist: 12.5 };
+  // default framing: pull back on portrait screens so the pool of light still fits
+  const homeView = () => ({ az: VIEW0.az, el: VIEW0.el, dist: VIEW0.dist * Math.pow(clamp(1.25 * window.innerHeight / Math.max(window.innerWidth, 1), 1, 2.2), 0.7) });
+  const state = JSON.parse(JSON.stringify(DEFAULTS));
+  const sim = { angle: 0.35, frame: 0 };
+  const goal = homeView(), view = homeView();
+  let framed = true;                         // camera still at the default framing: follow the window when it changes shape
+  const dbg = { mode: 0, always: false, bounces: 0, laserW: 0, noSplat: false, noDust: false, dustHw: 0, probe: null };   // verification switches, all off
+  let dirty = true;
+
+  const srgbToLin = c => c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
+  const hexToLin = h => [1, 3, 5].map(i => srgbToLin(parseInt(h.slice(i, i + 2), 16) / 255));
+
+  /* ───────────────────────── WebGL ───────────────────────── */
+  const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
+  if (!gl) fail('This scene needs WebGL 2, which this browser or device does not provide.');
+  // extensions have to be re-enabled whenever the context is (re)created
+  const enableExtensions = () => !!gl.getExtension('EXT_color_buffer_float');
+  if (!enableExtensions()) fail('This scene needs floating-point render targets (EXT_color_buffer_float), which this GPU does not expose.');
+
+  /* ---------- GLSL ---------- */
+  const HEAD = `#version 300 es
+precision highp float; precision highp int; precision highp sampler2D;
+#define PI 3.14159265358979
+#define NPL ${NPL}
+`;
+  const VS_FULL = `#version 300 es
+out vec2 vUv;
+void main() { vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2)); vUv = p; gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0); }`;
+
+  // Gem geometry and interface optics shared by the camera tracer and the photon tracer.
+  const GEM = `
+uniform vec4 uPl[NPL];      // facet planes in gem space: xyz outward unit normal, w offset (n·p = w)
+uniform mat3 uRot;          // gem → world rotation
+uniform vec3 uCen;          // gem origin in world space
+uniform vec3 uIor;          // refractive index at 650 / 532 / 450 nm
+uniform vec3 uAbs;          // Beer–Lambert absorption coefficient per unit length at those lines
+vec3 toGem(vec3 p) { return (p - uCen) * uRot; }
+vec3 toGemDir(vec3 d) { return d * uRot; }
+vec3 toWorld(vec3 p) { return uRot * p + uCen; }
+vec3 toWorldDir(vec3 d) { return uRot * d; }
+bool nearGem(vec3 o, vec3 d) { float b = dot(o, d), c = dot(o, o) - 1.0021; return c < 0.0 || (b < 0.0 && b * b > c); }
+
+// Ray from outside against the convex solid (58 half-spaces ∩ unit cylinder). Entry distance, or -1.
+float gemEnter(vec3 o, vec3 d, out vec3 n, out int f) {
+  float t0 = -1e20, t1 = 1e20; f = NPL; n = vec3(0.0, 1.0, 0.0);
+  float a = dot(d.xz, d.xz), b = dot(o.xz, d.xz), c = dot(o.xz, o.xz) - 1.0;
+  if (a > 1e-10) {
+    float h = b * b - a * c;
+    if (h <= 0.0) return -1.0;
+    h = sqrt(h); t0 = (-b - h) / a; t1 = (-b + h) / a;
+  } else if (c > 0.0) return -1.0;
+  for (int i = 0; i < NPL; i++) {
+    vec4 P = uPl[i];
+    float dn = dot(P.xyz, d), ds = P.w - dot(P.xyz, o);
+    if (dn < 0.0) { float t = ds / dn; if (t > t0) { t0 = t; f = i; } }
+    else if (dn > 0.0) t1 = min(t1, ds / dn);
+    else if (ds < 0.0) return -1.0;
+  }
+  if (t0 >= t1 || t0 <= 0.0) return -1.0;
+  if (f == NPL) { vec3 p = o + t0 * d; n = normalize(vec3(p.x, 0.0, p.z)); } else n = uPl[f].xyz;
+  return t0;
+}
+
+// Ray starting on or inside the solid: distance to the surface it leaves through.
+float gemExit(vec3 o, vec3 d, out vec3 n, out int f) {
+  float t = 1e20; f = NPL;
+  float a = dot(d.xz, d.xz);
+  if (a > 1e-10) { float b = dot(o.xz, d.xz), c = dot(o.xz, o.xz) - 1.0; t = (-b + sqrt(max(b * b - a * c, 0.0))) / a; }
+  for (int i = 0; i < NPL; i++) {
+    vec4 P = uPl[i];
+    float dn = dot(P.xyz, d);
+    if (dn > 1e-7) { float s = (P.w - dot(P.xyz, o)) / dn; if (s < t) { t = s; f = i; } }
+  }
+  t = max(t, 0.0);
+  if (f == NPL) { vec3 p = o + t * d; n = normalize(vec3(p.x, 0.0, p.z)); } else n = uPl[f].xyz;
+  return t;
+}
+
+// Exact Fresnel reflectance of a dielectric interface for unpolarised light.
+// ci = cos(incidence) going n1 → n2; ct receives cos(refraction), 0 under total internal reflection.
+float fresnel(float ci, float n1, float n2, out float ct) {
+  float e = n1 / n2, s2 = e * e * (1.0 - ci * ci);
+  if (s2 >= 1.0) { ct = 0.0; return 1.0; }
+  ct = sqrt(1.0 - s2);
+  float rs = (n1 * ci - n2 * ct) / (n1 * ci + n2 * ct);
+  float rp = (n1 * ct - n2 * ci) / (n1 * ct + n2 * ci);
+  return 0.5 * (rs * rs + rp * rp);
+}
+`;
+  const LAMPGL = `
+uniform vec3 uLampPos;      // spotlight position; it points straight down
+uniform vec3 uLampI;        // on-axis radiant intensity (RGB), zero when switched off
+uniform vec2 uCone;         // cos(outer), cos(inner)
+float spotS(float c) { float s = clamp((c - uCone.x) / (uCone.y - uCone.x), 0.0, 1.0); return s * s * (3.0 - 2.0 * s); }
+`;
+  const LASGL = `
+uniform vec3 uLasO[3], uLasD[3], uLasU[3], uLasV[3];
+uniform vec3 uLasP;         // beam power per laser (zero when off)
+uniform float uLasW;        // 1/e² radius of the Gaussian profile
+uniform float uHalf;        // half-width of the photon window
+uniform int uN;             // photons per side in one block
+`;
+  // One exit record per photon and pass: where the ray that just left the gem ends.
+  const EXITGL = `
+layout(location = 0) out vec4 oS0;   // gem-space position, carried power
+layout(location = 1) out vec4 oS1;   // gem-space direction, facet-sequence id
+layout(location = 2) out vec4 oE0;   // end.x, end.z, power, id (id < 0: does not reach the floor)
+layout(location = 3) out vec4 oE1;   // origin.xyz, end.y
+const float FAR = 90.0;
+void exitRecord(vec3 o, vec3 d, float pw, float id) {
+  if (d.y < -1e-3) {
+    float t = -o.y / d.y;
+    oE0 = vec4(o.x + t * d.x, o.z + t * d.z, pw, id); oE1 = vec4(o, 0.0);
+  } else {
+    vec3 e = o + d * FAR;
+    oE0 = vec4(e.x, e.z, pw, -1.0 - id); oE1 = vec4(o, e.y);
+  }
+}
+`;
+
+  // Photon emission + entry into the gem. Each texel is one monochromatic ray; block index = spectral line.
+  const FS_EMIT = HEAD + GEM + LAMPGL + LASGL + EXITGL + `
+uniform int uKind;          // 0 spotlight, 1 lasers
+uniform int uDebug;
+void main() {
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  int blk = px.x / uN;
+  vec2 g = (vec2(px.x - blk * uN, px.y) + 0.5) / float(uN) * 2.0 - 1.0;
+  vec3 ro, rd; float E;      // E: irradiance the ray carries through its cell of the photon window
+  if (uKind == 0) {
+    vec3 L = vec3(uCen.x + g.x * uHalf, uCen.y, uCen.z + g.y * uHalf) - uLampPos;
+    float r2 = dot(L, L);
+    rd = L * inversesqrt(r2); ro = uLampPos;
+    float c = -rd.y;
+    E = uLampI[blk] * spotS(c) * c * c / r2;
+  } else {
+    vec2 q = g * uHalf;
+    ro = uLasO[blk] + q.x * uLasU[blk] + q.y * uLasV[blk]; rd = uLasD[blk];
+    E = uLasP[blk] * 2.0 / (PI * uLasW * uLasW) * exp(-2.0 * dot(q, q) / (uLasW * uLasW));
+  }
+  oS0 = vec4(0.0); oS1 = vec4(0.0); oE0 = vec4(0.0); oE1 = vec4(0.0);
+  if (E <= 0.0) return;
+  vec3 o = toGem(ro), d = toGemDir(rd), n; int f;
+  float t = nearGem(o, d) ? gemEnter(o, d, n, f) : -1.0;
+  if (t < 0.0) { if (uKind == 1) exitRecord(ro, rd, E, 0.0); return; }     // laser light that misses the gem carries on to the floor
+  vec3 p = o + t * d;
+  if (uDebug == 2) { exitRecord(toWorld(p), rd, E, 1.0); return; }          // test mode: gem is optically absent
+  float nI = uIor[blk], ci = -dot(d, n), ct;
+  float Rf = fresnel(ci, 1.0, nI, ct);
+  float id = float(f + 1);
+  exitRecord(toWorld(p), toWorldDir(reflect(d, n)), E * Rf, id);            // external Fresnel reflection
+  oS0 = vec4(p, E * (1.0 - Rf));                                            // Snell refraction into the stone
+  oS1 = vec4(normalize(d / nI + (ci / nI - ct) * n), id);
+}`;
+
+  // One internal interaction: Beer attenuation along the chord, then exact Fresnel split at the facet.
+  const FS_BOUNCE = HEAD + GEM + EXITGL + `
+uniform sampler2D uS0, uS1;
+uniform int uN;
+void main() {
+  ivec2 px = ivec2(gl_FragCoord.xy);
+  vec4 s0 = texelFetch(uS0, px, 0), s1 = texelFetch(uS1, px, 0);
+  oS0 = vec4(0.0); oS1 = vec4(0.0); oE0 = vec4(0.0); oE1 = vec4(0.0);
+  if (s0.w <= 0.0) return;
+  int blk = px.x / uN;
+  float nI = uIor[blk];
+  vec3 n; int f;
+  float t = gemExit(s0.xyz, s1.xyz, n, f);
+  vec3 p = s0.xyz + t * s1.xyz;
+  float pw = s0.w * exp(-uAbs[blk] * t);
+  float ci = max(dot(s1.xyz, n), 0.0), ct;
+  float Rf = fresnel(ci, nI, 1.0, ct);
+  float id = float((uint(s1.w) * 31u + uint(f) + 1u) % 65521u);
+  if (Rf < 1.0) exitRecord(toWorld(p), toWorldDir(normalize(nI * s1.xyz + (ct - nI * ci) * n)), pw * (1.0 - Rf), id);
+  oS0 = vec4(p, pw * Rf);
+  oS1 = vec4(normalize(s1.xyz - 2.0 * ci * n), id);
+}`;
+
+  // Exit rays → floor irradiance. Neighbouring photons that took the same facet sequence span a beam;
+  // each lattice triangle is drawn at its floor footprint with irradiance = carried flux / footprint area.
+  const VS_SPLAT = HEAD + `
+uniform sampler2D uE0;
+uniform int uN;
+uniform float uCellArea, uWarp;
+flat out vec3 vE;
+void main() {
+  int tri = gl_VertexID / 3, k = gl_VertexID - tri * 3;
+  int cell = tri >> 1, hf = tri & 1;
+  int m = uN - 1, per = m * m;
+  int blk = cell / per, ci = cell - blk * per;
+  int cy = ci / m, cx = ci - cy * m;
+  ivec2 b0 = ivec2(blk * uN + cx, cy);
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vE = vec3(0.0);
+  vec4 A = texelFetch(uE0, b0, 0);
+  if (A.z <= 0.0 || A.w < 0.0) return;
+  vec4 B = texelFetch(uE0, b0 + (hf == 0 ? ivec2(1, 0) : ivec2(1, 1)), 0);
+  vec4 C = texelFetch(uE0, b0 + (hf == 0 ? ivec2(1, 1) : ivec2(0, 1)), 0);
+  if (B.z <= 0.0 || C.z <= 0.0 || B.w != A.w || C.w != A.w) return;
+  if (max(dot(A.xy, A.xy), max(dot(B.xy, B.xy), dot(C.xy, C.xy))) > 4.0e4) return;
+  vec2 e1 = B.xy - A.xy, e2 = C.xy - A.xy;
+  float area = 0.5 * abs(e1.x * e2.y - e1.y * e2.x);
+  float E = min((A.z + B.z + C.z) / 3.0 * min(0.5 * uCellArea / max(area, 1e-12), 64.0), 3.0e4);
+  vec2 q = k == 0 ? A.xy : (k == 1 ? B.xy : C.xy);
+  gl_Position = vec4(q / (uWarp + length(q)), 0.0, 1.0);
+  vE = blk == 0 ? vec3(E, 0.0, 0.0) : (blk == 1 ? vec3(0.0, E, 0.0) : vec3(0.0, 0.0, E));
+}`;
+  const FS_SPLAT = HEAD + `flat in vec3 vE; out vec4 o; void main() { o = vec4(vE, 0.0); }`;
+
+  // Residual of the lattice: where neighbouring photons took different facet sequences no beam triangle can be
+  // drawn, so each photon deposits the flux share of its undrawn triangles as a small footprint where its own
+  // ray lands. Together the two passes put every traced floor-bound photon's flux into the light map.
+  // The footprint is a tent, stretched towards the farthest lattice neighbour that travelled the same way, so a
+  // sliver of light too thin for the lattice (the fan reflected by the curved girdle) still lands as a line.
+  const VS_DUST = HEAD + `
+uniform sampler2D uE0;
+uniform int uN;
+uniform float uCellArea, uWarp, uRes, uMaxH, uHw; // uRes: light-map resolution, uMaxH: largest footprint half-size in texels
+flat out vec3 vE;
+flat out vec4 vK;                                // footprint axis (unit, texel space), 1 / half-length, 1 / half-width
+flat out float vH;                               // point half-size in texels
+bool live(vec4 e) { return e.z > 0.0 && e.w >= 0.0 && dot(e.xy, e.xy) <= 4.0e4; }
+bool kept(vec4 a, vec4 b, vec4 c) { return live(a) && live(b) && live(c) && a.w == b.w && a.w == c.w; }
+vec2 warp(vec2 q) { return q / (uWarp + length(q)); }
+void far(vec4 p, vec4 q, inout vec3 best) {      // farthest neighbour in the same beam: xy floor position, z distance
+  if (!live(q) || q.w != p.w) return;
+  float d = distance(p.xy, q.xy);
+  if (d > best.z) best = vec3(q.xy, d);
+}
+void main() {
+  int per = uN * uN, blk = gl_VertexID / per, id = gl_VertexID - blk * per, j = id / uN, i = id - j * uN;
+  ivec2 c = ivec2(blk * uN + i, j);
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); gl_PointSize = 1.0; vE = vec3(0.0); vK = vec4(1.0, 0.0, 1.0, 1.0); vH = 1.0;
+  vec4 P = texelFetch(uE0, c, 0);
+  if (!live(P)) return;
+  bool xp = i < uN - 1, xm = i > 0, yp = j < uN - 1, ym = j > 0;
+  vec4 R = texelFetch(uE0, c + ivec2(xp ? 1 : 0, 0), 0), U = texelFetch(uE0, c + ivec2(0, yp ? 1 : 0), 0);
+  vec4 Lf = texelFetch(uE0, c - ivec2(xm ? 1 : 0, 0), 0), D = texelFetch(uE0, c - ivec2(0, ym ? 1 : 0), 0);
+  vec4 RU = texelFetch(uE0, c + ivec2(xp ? 1 : 0, yp ? 1 : 0), 0), LD = texelFetch(uE0, c - ivec2(xm ? 1 : 0, ym ? 1 : 0), 0);
+  int lost = 0;                                   // the six lattice triangles around this photon
+  if (xp && yp) { if (!kept(P, R, RU)) lost++; if (!kept(P, RU, U)) lost++; }
+  if (xm && yp && !kept(Lf, P, U)) lost++;
+  if (xm && ym) { if (!kept(LD, D, P)) lost++; if (!kept(LD, P, Lf)) lost++; }
+  if (xp && ym && !kept(D, R, P)) lost++;
+  if (lost == 0) return;
+  vec2 w = warp(P.xy);
+  float k = 1.0 - length(w), texel = 2.0 / uRes;
+  float texelArea = uWarp * uWarp / (k * k * k) * texel * texel;        // floor area under one light-map texel here
+  float hw = clamp(floor(uHw / sqrt(texelArea) + 0.5), 2.0, 4.0);       // half-width: about one lattice cell, 2–4 texels
+  vec3 best = vec3(P.xy, 0.0);
+  far(P, R, best); far(P, U, best); far(P, Lf, best); far(P, D, best); far(P, RU, best); far(P, LD, best);
+  vec2 ax = (warp(best.xy) - w) / texel;                                // towards that neighbour, in texels
+  float len = min(length(ax), uMaxH - hw);
+  vec2 dir = vec2(1.0, 0.0);
+  if (len > hw) dir = normalize(ax); else len = hw;                     // nothing farther than the width: a round dot
+  float E = min(P.z * uCellArea * float(lost) / 6.0 / (texelArea * len * hw), 3.0e4);   // the tent's weights sum to len · hw
+  vH = ceil(max(len * abs(dir.x) + hw * abs(dir.y), len * abs(dir.y) + hw * abs(dir.x)));
+  vK = vec4(dir, 1.0 / len, 1.0 / hw);
+  gl_Position = vec4(w, 0.0, 1.0); gl_PointSize = 2.0 * vH;
+  vE = blk == 0 ? vec3(E, 0.0, 0.0) : (blk == 1 ? vec3(0.0, E, 0.0) : vec3(0.0, 0.0, E));
+}`;
+  const FS_DUST = HEAD + `
+flat in vec3 vE; flat in vec4 vK; flat in float vH;
+out vec4 o;
+void main() {
+  vec2 d = (gl_PointCoord - 0.5) * vec2(2.0, -2.0) * vH;               // texel offset from the footprint centre (t runs downwards)
+  float a = abs(dot(d, vK.xy)) * vK.z, b = abs(d.x * vK.y - d.y * vK.x) * vK.w;
+  o = vec4(vE * (max(1.0 - a, 0.0) * max(1.0 - b, 0.0)), 0.0);
+}`;
+
+  // Laser photon paths as camera-facing ribbons: single scattering by thin haze towards the camera.
+  // A ribbon stands for the tube of light around one traced ray; its triangular cross-profile integrates to the
+  // tube's flux, so overlapping neighbours rebuild the beam's irradiance profile at any zoom.
+  const VS_LINE = HEAD + LASGL + `
+uniform sampler2D uE0, uE1;
+uniform int uIncoming, uStep;   // one ribbon per uStep × uStep photons
+uniform mat4 uVP;
+uniform vec3 uCam;
+uniform float uGain;        // σs/4π · flux area per ribbon
+uniform float uWidth;       // ribbon half-width in world units
+uniform float uPixAng;      // angle subtended by one pixel
+uniform float uMinPw;       // ribbons too faint to register are skipped
+out vec3 vP; out vec2 vUW; flat out vec3 vDir; flat out vec3 vCol;
+void main() {
+  int id = gl_VertexID / 6, c = gl_VertexID - id * 6, W = 3 * uN / uStep;
+  bool far = c == 2 || c == 3 || c == 5;
+  float side = (c == 0 || c == 2 || c == 3) ? -1.0 : 1.0;
+  ivec2 px = ivec2(id % W, id / W) * uStep;
+  int blk = px.x / uN;
+  vec3 A, B; float pw;
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); vP = vec3(0.0); vUW = vec2(0.0, 1.0); vDir = vec3(0.0, 1.0, 0.0); vCol = vec3(0.0);
+  vec4 e0 = texelFetch(uE0, px, 0);
+  if (e0.z <= 0.0) return;
+  vec4 e1 = texelFetch(uE1, px, 0);
+  if (uIncoming == 1) {            // emitter → entry point; the first-pass record starts where the photon met the gem
+    if (e0.w > -1.5 && e0.w < 0.5) return;       // id 0: this photon missed and is drawn whole by its exit record
+    vec2 q = ((vec2(px.x - blk * uN, px.y) + 0.5) / float(uN) * 2.0 - 1.0) * uHalf;
+    A = uLasO[blk] + q.x * uLasU[blk] + q.y * uLasV[blk];
+    B = e1.xyz;
+    pw = uLasP[blk] * 2.0 / (PI * uLasW * uLasW) * exp(-2.0 * dot(q, q) / (uLasW * uLasW));
+  } else { A = e1.xyz; B = vec3(e0.x, e1.w, e0.y); pw = e0.z; }
+  if (pw < uMinPw) return;
+  vec3 dir = normalize(B - A), p = far ? B : A, v = p - uCam;
+  vec3 n = cross(dir, v); float nl = length(n);
+  if (nl < 1e-6) return;
+  float w = max(uWidth, 0.75 * uPixAng * length(v));     // never thinner than 1.5 px, so distant beams do not alias
+  p += n * (side * w / nl);
+  gl_Position = uVP * vec4(p, 1.0);
+  vP = p; vUW = vec2(side, w); vDir = dir;
+  vCol = (blk == 0 ? vec3(1.0, 0.0, 0.0) : (blk == 1 ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0))) * (pw * uGain);
+}`;
+  const FS_LINE = HEAD + `
+uniform vec3 uCam;
+in vec3 vP; in vec2 vUW; flat in vec3 vDir; flat in vec3 vCol; out vec4 o;
+void main() {
+  float c = dot(normalize(vP - uCam), vDir);
+  // radiance = σs/4π · flux · profile / sin(angle between the view ray and the beam)
+  o = vec4(vCol * ((1.0 - abs(vUW.x)) / (vUW.y * sqrt(max(1.0 - c * c, 0.0016)))), 0.0);
+}`;
+
+  const CAMGL = `
+uniform vec3 uCam, uCamU, uCamV, uCamW;
+uniform vec2 uRes;
+vec3 camRay() { vec2 ndc = gl_FragCoord.xy / uRes * 2.0 - 1.0; return normalize(uCamW + ndc.x * uCamU + ndc.y * uCamV); }
+`;
+  // Depth of the gem's front surface, so haze ribbons behind the stone are hidden.
+  const FS_DEPTH = HEAD + GEM + CAMGL + `
+uniform mat4 uVP; out vec4 o;
+void main() {
+  vec3 rd = camRay(), og = toGem(uCam), dg = toGemDir(rd), n; int f;
+  if (!nearGem(og, dg)) discard;
+  float t = gemEnter(og, dg, n, f);
+  if (t < 0.0) discard;
+  vec4 c = uVP * vec4(uCam + t * rd, 1.0);
+  gl_FragDepth = c.z / c.w * 0.5 + 0.5; o = vec4(0.0);
+}`;
+
+  // Direct spotlight irradiance on the floor, shadowed by the gem. Photon footprints are added on top.
+  const FS_DIRECT = HEAD + GEM + LAMPGL + `
+uniform float uWarp;
+in vec2 vUv; out vec4 o;
+void main() {
+  vec2 w = vUv * 2.0 - 1.0; float m = length(w);
+  o = vec4(0.0);
+  if (m > 0.998) return;
+  vec3 p = vec3(0.0); p.xz = uWarp * w / (1.0 - m);
+  vec3 L = uLampPos - p; float r2 = dot(L, L); vec3 l = L * inversesqrt(r2);
+  float s = spotS(l.y);
+  if (s <= 0.0) return;
+  vec3 og = toGem(p), dg = toGemDir(l), n; int f;
+  if (nearGem(og, dg) && gemEnter(og, dg, n, f) > 0.0) return;
+  o = vec4(uLampI * (s * l.y * l.y / r2), 0.0);
+}`;
+
+  // Camera path tracer.
+  const FS_MAIN = HEAD + GEM + LAMPGL + CAMGL + `
+uniform sampler2D uLight, uBeams;
+uniform float uAmb, uAlbedo, uWarp, uLampR, uHaze, uFrame;
+uniform vec3 uLampL;        // radiance of the lamp disc
+uniform int uBounces, uDebug;
+out vec4 oCol;
+
+vec3 floorRad(vec2 q) {      // Lambertian floor lit by the traced light map plus ambient sky
+  vec3 E = min(vec3(6.0e4), textureLod(uLight, q / (uWarp + length(q)) * 0.5 + 0.5, 0.0).rgb);
+  return uAlbedo * (E * (1.0 / PI) + uAmb * (7.0 / 9.0));    // sky irradiance on the floor is 7π/9 · zenith radiance
+}
+vec3 skyRad(vec3 o, vec3 d) { // ambient dome (CIE overcast sky: L = Lz (1 + 2 cos θ) / 3) plus the lamp's emitting disc
+  vec3 L = vec3(uAmb * (1.0 + 2.0 * d.y) * (1.0 / 3.0));
+  float t = (uLampPos.y - o.y) / max(d.y, 1e-6);
+  vec2 q = o.xz + t * d.xz - uLampPos.xz;
+  float r2 = dot(q, q), R2 = uLampR * uLampR;
+  if (t > 0.0 && r2 < R2) L += uLampL * spotS(d.y) * (1.0 - smoothstep(0.7 * R2, R2, r2));
+  return L;
+}
+vec3 env(vec3 o, vec3 d) {
+  if (uDebug == 1) return vec3(1.0);
+  if (d.y < 0.0) return floorRad(o.xz - (o.y / d.y) * d.xz);
+  return skyRad(o, d);
+}
+
+vec3 shadeGem(vec3 p, vec3 d, vec3 n) {
+  float ci = -dot(d, n);
+  vec3 Lr = env(toWorld(p), toWorldDir(reflect(d, n)));
+  vec3 col = vec3(0.0);
+  for (int c = 0; c < 3; c++) {                       // one path per spectral line: dispersion splits them
+    float nI = uIor[c], ab = uAbs[c], ct;
+    float Rf = fresnel(ci, 1.0, nI, ct);
+    float acc = Rf * Lr[c], thr = 1.0 - Rf;
+    vec3 o = p, w = normalize(d / nI + (ci / nI - ct) * n);
+    for (int k = 0; k < uBounces; k++) {
+      vec3 m; int f;
+      float t = gemExit(o, w, m, f);
+      o += t * w;
+      thr *= exp(-ab * t);                            // Beer–Lambert along the chord
+      float cj = max(dot(w, m), 0.0), cu;
+      float Ri = fresnel(cj, nI, 1.0, cu);            // 1 under total internal reflection
+      if (Ri < 1.0) acc += thr * (1.0 - Ri) * env(toWorld(o), toWorldDir(normalize(nI * w + (cu - nI * cj) * m)))[c];
+      thr *= Ri;
+      if (thr < 0.003) break;
+      w = normalize(w - 2.0 * cj * m);
+    }
+    col[c] = acc;
+  }
+  return col;
+}
+
+float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+#define HS 12
+// Single scattering of the spotlight by thin haze, equi-angular sampling inside the cone, shadowed by the gem.
+vec3 spotHaze(vec3 ro, vec3 rd, float tMax) {
+  vec3 v = ro - uLampPos;
+  float c2 = uCone.x * uCone.x, va = -v.y, da = -rd.y, vd = dot(v, rd);
+  float A = da * da - c2, B = va * da - c2 * vd, C = va * va - c2 * dot(v, v);
+  float h = B * B - A * C;
+  if (h <= 0.0 || abs(A) < 1e-7) return vec3(0.0);
+  h = sqrt(h);
+  float r1 = (-B - h) / A, r2 = (-B + h) / A, ta = min(r1, r2), tb = max(r1, r2);
+  if (A < 0.0) { if (va + 0.5 * (ta + tb) * da <= 0.0) return vec3(0.0); }
+  else if (da > 0.0) { ta = tb; tb = 1e4; }
+  else { tb = ta; ta = 0.0; }
+  ta = max(ta, 0.0); tb = min(tb, min(tMax, 400.0));
+  if (tb <= ta) return vec3(0.0);
+  float tc = -vd, D = max(length(v + tc * rd), uLampR);
+  float a0 = atan((ta - tc) / D), a1 = atan((tb - tc) / D);
+  float j = fract(hash12(gl_FragCoord.xy) + uFrame * 0.61803399), sum = 0.0;
+  for (int i = 0; i < HS; i++) {
+    float t = tc + D * tan(mix(a0, a1, (float(i) + j) / float(HS)));
+    vec3 p = ro + t * rd, L = uLampPos - p;
+    float r = length(L); vec3 l = L / r;
+    float w = spotS(l.y) * l.y;
+    if (w > 0.0) {
+      vec3 og = toGem(p), dg = toGemDir(l), n; int f;
+      if (nearGem(og, dg) && gemEnter(og, dg, n, f) > 0.0) w = 0.0;
+    }
+    sum += w;
+  }
+  return uLampI * (uHaze * sum / float(HS) * (a1 - a0) / D);
+}
+
+void main() {
+  vec3 rd = camRay(), og = toGem(uCam), dg = toGemDir(rd), n; int f;
+  float t = nearGem(og, dg) ? gemEnter(og, dg, n, f) : -1.0;
+  vec3 col; float tMax = 1e4;
+  if (t > 0.0) { col = shadeGem(og + t * dg, dg, n); tMax = t; }
+  else { col = env(uCam, rd); if (rd.y < 0.0) tMax = -uCam.y / rd.y; }
+  if (uHaze > 0.0 && uDebug == 0 && uLampI.r + uLampI.g + uLampI.b > 0.0) col += spotHaze(uCam, rd, tMax);
+  col += texelFetch(uBeams, ivec2(gl_FragCoord.xy), 0).rgb;
+  oCol = vec4(col, 1.0);
+}`;
+
+  const FS_DOWN = HEAD + `
+uniform sampler2D uTex; uniform vec2 uTexel; uniform float uClamp;
+in vec2 vUv; out vec4 o;
+vec3 tap(vec2 d) { return min(texture(uTex, vUv + d * uTexel).rgb, vec3(uClamp)); }
+void main() { o = vec4((tap(vec2(0.0)) * 4.0 + tap(vec2(-1.0, -1.0)) + tap(vec2(1.0, -1.0)) + tap(vec2(-1.0, 1.0)) + tap(vec2(1.0, 1.0))) / 8.0, 1.0); }`;
+  const FS_UP = HEAD + `
+uniform sampler2D uTex; uniform vec2 uTexel;
+in vec2 vUv; out vec4 o;
+vec3 tap(vec2 d) { return texture(uTex, vUv + d * uTexel).rgb; }
+void main() {
+  vec3 s = tap(vec2(-1.0, 0.0)) + tap(vec2(1.0, 0.0)) + tap(vec2(0.0, -1.0)) + tap(vec2(0.0, 1.0))
+         + 2.0 * (tap(vec2(-0.5, -0.5)) + tap(vec2(0.5, -0.5)) + tap(vec2(-0.5, 0.5)) + tap(vec2(0.5, 0.5)));
+  o = vec4(s / 12.0, 1.0);
+}`;
+  const FS_TONE = HEAD + `
+uniform sampler2D uHdr, uBloom; uniform float uExposure, uBloomK;
+in vec2 vUv; out vec4 o;
+const mat3 AIN = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
+const mat3 AOUT = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+vec3 aces(vec3 c) {
+  c = AIN * c;
+  c = (c * (c + 0.0245786) - 0.000090537) / (c * (0.983729 * c + 0.4329510) + 0.238081);
+  return clamp(AOUT * c, 0.0, 1.0);
+}
+void main() {
+  vec3 c = (texture(uHdr, vUv).rgb + texture(uBloom, vUv).rgb * uBloomK) * uExposure;
+  c = aces(c);
+  c = mix(c * 12.92, 1.055 * pow(c, vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
+  o = vec4(c, 1.0);
+}`;
+  const FS_FXAA = HEAD + `
+uniform sampler2D uTex; uniform vec2 uTexel;
+in vec2 vUv; out vec4 o;
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main() {
+  vec3 cM = texture(uTex, vUv).rgb;
+  float lNW = luma(texture(uTex, vUv + vec2(-1.0, -1.0) * uTexel).rgb), lNE = luma(texture(uTex, vUv + vec2(1.0, -1.0) * uTexel).rgb);
+  float lSW = luma(texture(uTex, vUv + vec2(-1.0, 1.0) * uTexel).rgb), lSE = luma(texture(uTex, vUv + vec2(1.0, 1.0) * uTexel).rgb);
+  float lM = luma(cM);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE))), lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  vec3 c = cM;
+  if (lMax - lMin > max(0.03, lMax * 0.1)) {
+    vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+    float red = max((lNW + lNE + lSW + lSE) * 0.03125, 0.0078125);
+    dir = clamp(dir / (min(abs(dir.x), abs(dir.y)) + red), -8.0, 8.0) * uTexel;
+    vec3 a = 0.5 * (texture(uTex, vUv + dir * (1.0 / 3.0 - 0.5)).rgb + texture(uTex, vUv + dir * (2.0 / 3.0 - 0.5)).rgb);
+    vec3 b = a * 0.5 + 0.25 * (texture(uTex, vUv - dir * 0.5).rgb + texture(uTex, vUv + dir * 0.5).rgb);
+    float lB = luma(b);
+    c = (lB < lMin || lB > lMax) ? a : b;
+  }
+  // triangular dither against 8-bit banding; exact black is left untouched so darkness stays truly dark
+  if (max(c.r, max(c.g, c.b)) > 0.0) c = max(c + (hash12(gl_FragCoord.xy) + hash12(gl_FragCoord.yx + 71.7) - 1.0) / 255.0, 0.0);
+  o = vec4(c, 1.0);
+}`;
+
+  /* ---------- GL helpers ---------- */
+  function compile(type, src, name) {
+    const s = gl.createShader(type);
+    gl.shaderSource(s, src); gl.compileShader(s);
+    if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+      const log = gl.getShaderInfoLog(s);
+      console.error(`[${name}] shader compile error\n${log}\n` + src.split('\n').map((l, i) => `${i + 1}: ${l}`).join('\n'));
+      fail(`Shader "${name}" failed to compile: ${log}`);
+    }
+    return s;
+  }
+  function program(name, vs, fs) {
+    const p = gl.createProgram();
+    gl.attachShader(p, compile(gl.VERTEX_SHADER, vs, name + '.vs'));
+    gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs, name + '.fs'));
+    gl.linkProgram(p);
+    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { const log = gl.getProgramInfoLog(p); console.error(`[${name}] link error\n${log}`); fail(`Program "${name}" failed to link: ${log}`); }
+    const u = {};
+    for (let i = 0, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS); i < n; i++) {
+      const info = gl.getActiveUniform(p, i);
+      u[info.name.replace(/\[0\]$/, '')] = gl.getUniformLocation(p, info.name);
+    }
+    return { p, u, name };
+  }
+  function makeTex(w, h, fmt, filter) {
+    const t = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, t);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, fmt, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, filter);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return t;
+  }
+  function makeFbo(texs, depth) {
+    const f = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+    texs.forEach((t, i) => gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.TEXTURE_2D, t, 0));
+    gl.drawBuffers(texs.map((_, i) => gl.COLOR_ATTACHMENT0 + i));
+    if (depth) gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, depth);
+    const st = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+    if (st !== gl.FRAMEBUFFER_COMPLETE) fail('Framebuffer incomplete (0x' + st.toString(16) + ').');
+    return f;
+  }
+  const bindTex = (unit, t) => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t); };
+  const fullscreen = () => gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  let P = null, light = null, spotSet = null, laserSet = null, rt = null;
+  let dustMaxH = 0;                          // widest point footprint (half-width in texels) the residual pass may use
+
+  // A photon set: ping-pong ray state plus one exit-record texture (two when haze ribbons need origins) per pass,
+  // so every footprint can be drawn into the light map in a single render pass afterwards.
+  function makePhotons(N, passes, origins) {
+    const W = 3 * N, H = N, t = () => makeTex(W, H, gl.RGBA32F, gl.NEAREST);
+    const S = [[t(), t()], [t(), t()]], E = [], fbo = [];
+    for (let k = 0; k < passes; k++) {
+      E.push(origins ? [t(), t()] : [t()]);
+      fbo.push(makeFbo([S[k & 1][0], S[k & 1][1], ...E[k]]));
+    }
+    return { N, W, H, S, E, fbo, passes };
+  }
+  function freePhotons(s) {
+    if (!s) return;
+    s.S.flat().concat(s.E.flat()).forEach(t => gl.deleteTexture(t));
+    s.fbo.forEach(f => gl.deleteFramebuffer(f));
+  }
+
+  function initGL() {
+    enableExtensions();
+    P = {
+      emit: program('emit', VS_FULL, FS_EMIT),
+      bounce: program('bounce', VS_FULL, FS_BOUNCE),
+      splat: program('splat', VS_SPLAT, FS_SPLAT),
+      dust: program('dust', VS_DUST, FS_DUST),
+      line: program('line', VS_LINE, FS_LINE),
+      depth: program('depth', VS_FULL, FS_DEPTH),
+      direct: program('direct', VS_FULL, FS_DIRECT),
+      main: program('main', VS_FULL, FS_MAIN),
+      down: program('down', VS_FULL, FS_DOWN),
+      up: program('up', VS_FULL, FS_UP),
+      tone: program('tone', VS_FULL, FS_TONE),
+      fxaa: program('fxaa', VS_FULL, FS_FXAA)
+    };
+    const lt = makeTex(LIGHT_RES, LIGHT_RES, gl.RGBA16F, gl.LINEAR);
+    light = { tex: lt, fbo: makeFbo([lt]) };
+    laserSet = null; spotSet = null; rt = null;
+    dustMaxH = Math.min(24, Math.floor(gl.getParameter(gl.ALIASED_POINT_SIZE_RANGE)[1] / 2));
+    gl.disable(gl.CULL_FACE); gl.disable(gl.DITHER);
+    gl.pixelStorei(gl.PACK_ALIGNMENT, 1);
+  }
+
+  function freeTargets() {
+    if (!rt) return;
+    [rt.hdr, rt.beams, rt.ldr].forEach(o => { gl.deleteTexture(o.tex); gl.deleteFramebuffer(o.fbo); });
+    gl.deleteRenderbuffer(rt.depth);
+    rt.bloom.forEach(b => { gl.deleteTexture(b.tex); gl.deleteFramebuffer(b.fbo); });
+    rt = null;
+  }
+  function makeTargets(w, h) {
+    freeTargets();
+    const mk = (W, H, fmt, filter, depth) => { const tex = makeTex(W, H, fmt, filter); return { tex, fbo: makeFbo([tex], depth), w: W, h: H }; };
+    const depth = gl.createRenderbuffer();
+    gl.bindRenderbuffer(gl.RENDERBUFFER, depth);
+    gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
+    const bloom = [];
+    for (let i = 0, W = w, H = h; i < 6; i++) { W = Math.max(1, W >> 1); H = Math.max(1, H >> 1); bloom.push(mk(W, H, gl.RGBA16F, gl.LINEAR)); }
+    rt = { w, h, depth, hdr: mk(w, h, gl.RGBA16F, gl.LINEAR), beams: mk(w, h, gl.RGBA16F, gl.NEAREST, depth), ldr: mk(w, h, gl.RGBA16F, gl.LINEAR), bloom };
+  }
+
+  /* ───────────────────────── quality / adaptive resolution ───────────────────────── */
+  // Auto starts from a pixel budget (about 4 MP of path-traced pixels) and then follows the measured frame time.
+  const AUTO_PIXELS = 4.0e6;
+  const auto = { scale: 0, acc: 0, n: 0, hold: 0, backoff: 120, gain: 1.1, up: false, slow: 0, dist: Infinity, tier: 'high' };
+  const resetAuto = () => Object.assign(auto, { scale: 0, acc: 0, n: 0, hold: 0, backoff: 120, gain: 1.1, up: false, slow: 0, dist: Infinity, tier: 'high' });
+  function quality(cw, ch) {
+    if (state.quality !== 'auto') return { scale: { high: 1, medium: 0.75, low: 0.5 }[state.quality], tier: TIERS[state.quality] };
+    if (!auto.scale) auto.scale = Math.min(1, Math.sqrt(AUTO_PIXELS / (cw * ch)));
+    return { scale: auto.scale, tier: TIERS[auto.tier] };
+  }
+  function autoTune(ms) {
+    if (state.quality !== 'auto' || !auto.scale) return;
+    if (ms > 400) { if (++auto.slow < 3) return; ms = 400; } else auto.slow = 0;   // one long frame is a hiccup; a run of them is the device
+    auto.acc += ms; auto.n++; auto.hold++;
+    if (view.dist > auto.dist * 1.2) { auto.backoff = 120; auto.dist = view.dist; }   // pulled well back from where resolution was last cut: probe again soon
+    if (auto.n < 24 && !(auto.n >= 3 && auto.acc >= 1000)) return;                 // judge over 24 frames, or a second on slow devices
+    const avg = auto.acc / auto.n; auto.acc = 0; auto.n = 0;
+    if (avg > 18.4 && auto.scale > 0.36) {                 // missing 60 fps: render fewer pixels
+      if (auto.up && auto.hold < 200) { auto.backoff = Math.min(auto.backoff * 2, 1800); auto.gain = 1.1; }   // the last step up did not hold: wait longer, then step gently
+      auto.scale = Math.max(0.35, auto.scale * clamp(Math.sqrt(17 / avg), 0.6, 0.93));
+      auto.hold = 0; auto.up = false; auto.dist = view.dist; dirty = true;
+    } else if (avg < 17.4 && auto.scale < 1 && auto.hold > auto.backoff) {                 // steady: try a little more resolution
+      if (auto.up) { auto.backoff = Math.max(120, auto.backoff / 2); auto.gain = Math.min(auto.gain + 0.07, 1.3); }   // the last step up held: retry sooner, reach further
+      auto.scale = Math.min(1, auto.scale * auto.gain); auto.hold = 0; auto.up = true; dirty = true;
+    }
+    const want = auto.scale > 0.8 ? 'high' : (auto.scale > 0.5 ? 'medium' : 'low');
+    if (want !== auto.tier && (auto.scale > 0.86 || auto.scale < 0.74 && auto.scale > 0.56 || auto.scale < 0.46)) auto.tier = want;
+  }
+
+  function ensureSizes() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cw = Math.max(2, Math.round(canvas.clientWidth * dpr)), ch = Math.max(2, Math.round(canvas.clientHeight * dpr));
+    if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+    const q = quality(cw, ch);
+    const w = Math.max(2, Math.round(cw * q.scale)), h = Math.max(2, Math.round(ch * q.scale));
+    if (!rt || rt.w !== w || rt.h !== h) makeTargets(w, h);
+    const passes = Math.min(dbg.bounces || q.tier.pb, MAX_PB) + 1;
+    if (!spotSet || spotSet.N !== q.tier.n || spotSet.passes < passes) { freePhotons(spotSet); spotSet = makePhotons(q.tier.n, passes, false); }
+    if (!laserSet || laserSet.passes < passes) { freePhotons(laserSet); laserSet = makePhotons(LASER.N, passes, true); }
+    return q;
+  }
+
+  /* ───────────────────────── per-frame scene values ───────────────────────── */
+  const F = { rot: new Float32Array(9), vp: new Float32Array(16), cam: [0, 0, 0], u: [0, 0, 0], v: [0, 0, 0], w: [0, 0, 0], pixAng: 1 };
+  const FOVY = 34 * D2R;
+  const targetY = d => 2.3 - 0.65 * clamp((d - 3.5) / 7, 0, 1);       // look at the stone up close, lower when pulled back
+  const minEl = d => Math.asin(clamp((0.12 - targetY(d)) / d, -1, 1));
+
+  function updateFrame(w, h) {
+    // gem orientation: spin about its own axis, then tilt the axis towards the default camera
+    const th = sim.angle, ct = Math.cos(th), st = Math.sin(th);
+    const tl = state.tilt * D2R, c = Math.cos(tl), s = Math.sin(tl), C = 1 - c;
+    const kx = Math.cos(VIEW0.az), kz = -Math.sin(VIEW0.az);                 // tilt axis (horizontal)
+    const T = [c + kx * kx * C, -kz * s, kx * kz * C, kz * s, c, -kx * s, kx * kz * C, kx * s, c + kz * kz * C];   // row-major Rodrigues
+    const S = [ct, 0, st, 0, 1, 0, -st, 0, ct];
+    for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+      let a = 0; for (let k = 0; k < 3; k++) a += T[i * 3 + k] * S[k * 3 + j];
+      F.rot[j * 3 + i] = a;                                               // column-major for GLSL
+    }
+    const ty = targetY(view.dist), ce = Math.cos(view.el);
+    F.cam = [view.dist * ce * Math.sin(view.az), ty + view.dist * Math.sin(view.el), view.dist * ce * Math.cos(view.az)];
+    const fw = v3.norm(v3.sub([0, ty, 0], F.cam));
+    const ru = v3.norm(v3.cross(fw, [0, 1, 0])), up = v3.cross(ru, fw);
+    const th2 = Math.tan(FOVY / 2), asp = w / h;
+    F.w = fw; F.u = v3.mul(ru, th2 * asp); F.v = v3.mul(up, th2);
+    F.pixAng = 2 * th2 / h;
+    const f = 1 / th2, near = 0.05, far = 600, A = (far + near) / (near - far), Bz = 2 * far * near / (near - far);
+    const tx = -v3.dot(ru, F.cam), tyv = -v3.dot(up, F.cam), tz = v3.dot(fw, F.cam);
+    const R0 = [f / asp * ru[0], f / asp * ru[1], f / asp * ru[2], f / asp * tx];
+    const R1 = [f * up[0], f * up[1], f * up[2], f * tyv];
+    const R2 = [-A * fw[0], -A * fw[1], -A * fw[2], A * tz + Bz];
+    const R3 = [fw[0], fw[1], fw[2], -tz];
+    for (let i = 0; i < 4; i++) { F.vp[i * 4] = R0[i]; F.vp[i * 4 + 1] = R1[i]; F.vp[i * 4 + 2] = R2[i]; F.vp[i * 4 + 3] = R3[i]; }
+  }
+
+  const lasArr = k => new Float32Array(LASERS.flatMap(L => L[k]));
+  const LAS_O = lasArr('o'), LAS_D = lasArr('d'), LAS_U = lasArr('u'), LAS_V = lasArr('v');
+  function laserOverride(i, o, target) {
+    const d = v3.norm(v3.sub(target, o));
+    const ref = Math.abs(d[1]) > 0.99 ? [1, 0, 0] : [0, 1, 0];
+    const u = v3.norm(v3.cross(d, ref)), v = v3.cross(u, d);
+    LAS_O.set(o, i * 3); LAS_D.set(d, i * 3); LAS_U.set(u, i * 3); LAS_V.set(v, i * 3);
+  }
+
+  function sceneValues() {
+    const sc = hexToLin(state.spotColor), on = state.spotOn ? state.spotPower : 0;
+    const lampI = sc.map(c => c * LAMP.I0 * on);
+    const outer = state.cone * D2R, inner = outer * 0.72;
+    const tint = hexToLin(state.tint);
+    return {
+      lampI, lampL: lampI.map(c => c / (0.85 * PI * LAMP.r * LAMP.r)),
+      cone: [Math.cos(outer), Math.cos(inner)],
+      abs: tint.map(c => state.density * -Math.log(Math.max(c, 0.003)) / 2),
+      lasP: state.laser.map(b => (state.lasersOn && b) ? LASER.P0 * state.laserPower : 0),
+      lasW: dbg.laserW || LASER.w,
+      amb: state.ambient * 1.5,                       // zenith radiance of the ambient dome
+      haze: state.haze * HAZE_SIGMA / (4 * PI),
+      exposure: Math.pow(2, state.exposure)
+    };
+  }
+
+  /* ───────────────────────── render ───────────────────────── */
+  function setGem(p, V) {
+    gl.uniform4fv(p.u.uPl, GEM_PLANES); gl.uniformMatrix3fv(p.u.uRot, false, F.rot);
+    gl.uniform3fv(p.u.uCen, GEM_C); gl.uniform3fv(p.u.uIor, IOR); gl.uniform3fv(p.u.uAbs, V.abs);
+  }
+  function setLamp(p, V) { gl.uniform3fv(p.u.uLampPos, LAMP.pos); gl.uniform3fv(p.u.uLampI, V.lampI); gl.uniform2fv(p.u.uCone, V.cone); }
+  function setLasers(p, V) {
+    gl.uniform3fv(p.u.uLasO, LAS_O); gl.uniform3fv(p.u.uLasD, LAS_D); gl.uniform3fv(p.u.uLasU, LAS_U); gl.uniform3fv(p.u.uLasV, LAS_V);
+    gl.uniform3fv(p.u.uLasP, V.lasP); gl.uniform1f(p.u.uLasW, V.lasW);
+  }
+  function setCam(p) {
+    gl.uniform3fv(p.u.uCam, F.cam); gl.uniform3fv(p.u.uCamU, F.u); gl.uniform3fv(p.u.uCamV, F.v); gl.uniform3fv(p.u.uCamW, F.w);
+    gl.uniform2f(p.u.uRes, rt.w, rt.h);
+  }
+
+  const photonGeom = (set, kind, V) => { const half = kind === 0 ? 1.06 : 2.2 * V.lasW; return { half, cellArea: Math.pow(2 * half / set.N, 2) }; };
+
+  // Forward-trace one photon set: emission + entry, then one pass per internal interaction.
+  // Pass k leaves the rays that exit at that interaction in set.E[k]. Returns the number of passes run.
+  function tracePhotons(set, kind, V, bounces, probe) {
+    const g = photonGeom(set, kind, V), n = Math.min(bounces + 1, set.passes);
+    gl.viewport(0, 0, set.W, set.H);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, set.fbo[0]);
+    gl.useProgram(P.emit.p);
+    gl.uniform1i(P.emit.u.uKind, kind); gl.uniform1i(P.emit.u.uN, set.N); gl.uniform1f(P.emit.u.uHalf, g.half);
+    fullscreen();
+    if (probe) probe(-1, set.fbo[0]);
+    gl.useProgram(P.bounce.p); gl.uniform1i(P.bounce.u.uN, set.N);
+    for (let k = 1; k < n; k++) {
+      gl.bindFramebuffer(gl.FRAMEBUFFER, set.fbo[k]);
+      bindTex(0, set.S[(k - 1) & 1][0]); bindTex(1, set.S[(k - 1) & 1][1]);
+      fullscreen();
+      if (probe) probe(k - 1, set.fbo[k]);
+    }
+    return n;
+  }
+  // Exit rays → floor irradiance (the light map is bound, additive blending on): beam triangles, then the residual.
+  function splatPhotons(set, kind, V, n) {
+    const g = photonGeom(set, kind, V);
+    gl.useProgram(P.splat.p);
+    gl.uniform1i(P.splat.u.uN, set.N); gl.uniform1f(P.splat.u.uCellArea, g.cellArea);
+    for (let k = 0; k < n; k++) { bindTex(0, set.E[k][0]); gl.drawArrays(gl.TRIANGLES, 0, 18 * (set.N - 1) * (set.N - 1)); }
+    if (dbg.noDust || dustMaxH < 8) return;
+    gl.useProgram(P.dust.p);
+    gl.uniform1i(P.dust.u.uN, set.N); gl.uniform1f(P.dust.u.uCellArea, g.cellArea);
+    gl.uniform1f(P.dust.u.uHw, dbg.dustHw || 1.5 * Math.sqrt(g.cellArea));
+    for (let k = 0; k < n; k++) { bindTex(0, set.E[k][0]); gl.drawArrays(gl.POINTS, 0, 3 * set.N * set.N); }
+  }
+  // Laser paths → haze layer (the beam layer is bound, additive blending and depth test on).
+  function drawBeamLines(set, V, n, step) {
+    const g = photonGeom(set, 1, V), count = 18 * (set.N / step) * (set.N / step);
+    gl.uniform1i(P.line.u.uN, set.N); gl.uniform1i(P.line.u.uStep, step); gl.uniform1f(P.line.u.uHalf, g.half);
+    gl.uniform1f(P.line.u.uGain, V.haze * g.cellArea * step * step);
+    gl.uniform1f(P.line.u.uWidth, 1.6 * step * Math.sqrt(g.cellArea)); gl.uniform1f(P.line.u.uPixAng, F.pixAng);
+    gl.uniform1f(P.line.u.uMinPw, 2e-3 * Math.max(V.lasP[0], V.lasP[1], V.lasP[2]) * 2 / (PI * V.lasW * V.lasW));
+    for (let k = 0; k < n; k++) {
+      bindTex(0, set.E[k][0]); bindTex(1, set.E[k][1]);
+      if (k === 0) { gl.uniform1i(P.line.u.uIncoming, 1); gl.drawArrays(gl.TRIANGLES, 0, count); gl.uniform1i(P.line.u.uIncoming, 0); }
+      gl.drawArrays(gl.TRIANGLES, 0, count);
+    }
+  }
+
+  function render() {
+    const q = ensureSizes();
+    const W = rt.w, H = rt.h;
+    updateFrame(W, H);
+    const V = sceneValues();
+    const spot = V.lampI[0] + V.lampI[1] + V.lampI[2] > 0;
+    const las = V.lasP[0] + V.lasP[1] + V.lasP[2] > 0;
+    const beams = las && V.haze > 0;
+    const pb = Math.min(dbg.bounces || q.tier.pb, MAX_PB), vb = dbg.bounces || q.tier.vb;
+
+    gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.depthMask(false); gl.colorMask(true, true, true, true);
+    gl.clearColor(0, 0, 0, 0);
+
+    // per-frame uniforms
+    gl.useProgram(P.emit.p); setGem(P.emit, V); setLamp(P.emit, V); setLasers(P.emit, V); gl.uniform1i(P.emit.u.uDebug, dbg.mode);
+    gl.useProgram(P.bounce.p); setGem(P.bounce, V); gl.uniform1i(P.bounce.u.uS0, 0); gl.uniform1i(P.bounce.u.uS1, 1);
+    gl.useProgram(P.splat.p); gl.uniform1i(P.splat.u.uE0, 0); gl.uniform1f(P.splat.u.uWarp, WARP);
+    gl.useProgram(P.dust.p); gl.uniform1i(P.dust.u.uE0, 0); gl.uniform1f(P.dust.u.uWarp, WARP); gl.uniform1f(P.dust.u.uRes, LIGHT_RES);
+    gl.uniform1f(P.dust.u.uMaxH, dustMaxH);
+    gl.useProgram(P.line.p); setLasers(P.line, V); gl.uniform1i(P.line.u.uE0, 0); gl.uniform1i(P.line.u.uE1, 1);
+    gl.uniformMatrix4fv(P.line.u.uVP, false, F.vp); gl.uniform3fv(P.line.u.uCam, F.cam);
+
+    // 1 — forward-trace light through the gem: spotlight and laser photons, one pass per interaction
+    const probe = k => dbg.probe && dbg.probe.kind === k ? dbg.probe.fn : null;
+    const nSpot = spot ? tracePhotons(spotSet, 0, V, pb, probe(0)) : 0;
+    const nLas = las ? tracePhotons(laserSet, 1, V, pb, probe(1)) : 0;
+
+    // 2 — floor light map: direct spotlight with the gem's shadow, plus the footprint of every traced exit ray
+    gl.bindFramebuffer(gl.FRAMEBUFFER, light.fbo); gl.viewport(0, 0, LIGHT_RES, LIGHT_RES);
+    if (spot) {
+      gl.useProgram(P.direct.p); setGem(P.direct, V); setLamp(P.direct, V); gl.uniform1f(P.direct.u.uWarp, WARP);
+      fullscreen();
+    } else gl.clear(gl.COLOR_BUFFER_BIT);
+    if ((nSpot || nLas) && !dbg.noSplat) {
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      if (nSpot) splatPhotons(spotSet, 0, V, nSpot);
+      if (nLas) splatPhotons(laserSet, 1, V, nLas);
+      gl.disable(gl.BLEND);
+    }
+
+    // 3 — haze layer: laser paths as ribbons, depth-tested against the gem's front surface
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.beams.fbo); gl.viewport(0, 0, W, H);
+    gl.depthMask(true); gl.clearDepth(1); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (beams) {
+      gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.ALWAYS); gl.colorMask(false, false, false, false);
+      gl.useProgram(P.depth.p); setGem(P.depth, V); setCam(P.depth); gl.uniformMatrix4fv(P.depth.u.uVP, false, F.vp);
+      fullscreen();
+      gl.colorMask(true, true, true, true); gl.depthFunc(gl.LEQUAL); gl.depthMask(false);
+      gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+      gl.useProgram(P.line.p);
+      drawBeamLines(laserSet, V, nLas, q.tier.ls);
+      gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST);
+    }
+    gl.depthMask(false);
+
+    // 4 — camera rays
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.hdr.fbo); gl.viewport(0, 0, W, H);
+    gl.useProgram(P.main.p); setGem(P.main, V); setLamp(P.main, V); setCam(P.main);
+    gl.uniform1i(P.main.u.uLight, 0); gl.uniform1i(P.main.u.uBeams, 1);
+    gl.uniform1f(P.main.u.uAmb, V.amb); gl.uniform1f(P.main.u.uAlbedo, ALBEDO); gl.uniform1f(P.main.u.uWarp, WARP);
+    gl.uniform1f(P.main.u.uLampR, LAMP.r); gl.uniform3fv(P.main.u.uLampL, V.lampL);
+    gl.uniform1f(P.main.u.uHaze, V.haze); gl.uniform1f(P.main.u.uFrame, sim.frame % 1024);
+    gl.uniform1i(P.main.u.uBounces, vb); gl.uniform1i(P.main.u.uDebug, dbg.mode);
+    bindTex(0, light.tex); bindTex(1, rt.beams.tex);
+    fullscreen();
+
+    // 5 — bloom pyramid
+    let src = rt.hdr;
+    gl.useProgram(P.down.p); gl.uniform1i(P.down.u.uTex, 0);
+    for (let i = 0; i < rt.bloom.length; i++) {
+      const dst = rt.bloom[i];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo); gl.viewport(0, 0, dst.w, dst.h);
+      gl.uniform2f(P.down.u.uTexel, 1 / src.w, 1 / src.h); gl.uniform1f(P.down.u.uClamp, i === 0 ? 64 : 1e9);
+      bindTex(0, src.tex); fullscreen(); src = dst;
+    }
+    gl.useProgram(P.up.p); gl.uniform1i(P.up.u.uTex, 0);
+    gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
+    for (let i = rt.bloom.length - 1; i > 0; i--) {
+      const s = rt.bloom[i], dst = rt.bloom[i - 1];
+      gl.bindFramebuffer(gl.FRAMEBUFFER, dst.fbo); gl.viewport(0, 0, dst.w, dst.h);
+      gl.uniform2f(P.up.u.uTexel, 1 / s.w, 1 / s.h);
+      bindTex(0, s.tex); fullscreen();
+    }
+    gl.disable(gl.BLEND);
+
+    // 6 — tone map, then FXAA + upscale to the canvas
+    gl.bindFramebuffer(gl.FRAMEBUFFER, rt.ldr.fbo); gl.viewport(0, 0, W, H);
+    gl.useProgram(P.tone.p); gl.uniform1i(P.tone.u.uHdr, 0); gl.uniform1i(P.tone.u.uBloom, 1);
+    gl.uniform1f(P.tone.u.uExposure, V.exposure); gl.uniform1f(P.tone.u.uBloomK, 0.05 / rt.bloom.length);
+    bindTex(0, rt.hdr.tex); bindTex(1, rt.bloom[0].tex); fullscreen();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, canvas.width, canvas.height);
+    gl.useProgram(P.fxaa.p); gl.uniform1i(P.fxaa.u.uTex, 0); gl.uniform2f(P.fxaa.u.uTexel, 1 / W, 1 / H);
+    bindTex(0, rt.ldr.tex); fullscreen();
+    sim.frame++;
+  }
+
+  /* ───────────────────────── UI ───────────────────────── */
+  const fmt = {
+    speed: v => `${v}°/s`, tilt: v => `${v}°`,
+    ambient: v => v <= 0 ? 'dark' : v.toFixed(2),
+    spotPower: v => `${v.toFixed(2)}×`, cone: v => `${v}°`,
+    laserPower: v => `${v.toFixed(2)}×`, haze: v => v <= 0 ? 'off' : v.toFixed(2),
+    density: v => v <= 0 ? 'clear' : v.toFixed(2),
+    exposure: v => `${v > 0 ? '+' : ''}${v.toFixed(1)} EV`
+  };
+  const inputs = $$('[data-key]');
+  function paint(el) {
+    const k = el.dataset.key;
+    if (el.type === 'range') {
+      el.style.setProperty('--p', ((el.value - el.min) / (el.max - el.min) * 100) + '%');
+      const out = $(`output[for="${el.id}"]`);
+      if (out) out.textContent = fmt[k](+el.value);
+    }
+  }
+  function syncUI() {
+    for (const el of inputs) {
+      const k = el.dataset.key;
+      if (el.type === 'checkbox') el.checked = !!state[k]; else el.value = state[k];
+      paint(el);
+    }
+    $$('[data-laser]').forEach(b => { b.setAttribute('aria-pressed', String(state.laser[+b.dataset.laser])); b.disabled = !state.lasersOn; });
+    $('#spotColor').disabled = $('#spotPower').disabled = $('#cone').disabled = !state.spotOn;
+    $('#laserPower').disabled = !state.lasersOn;
+    const bp = $('#btnPause');
+    bp.setAttribute('aria-pressed', String(state.paused));
+    bp.setAttribute('aria-label', state.paused ? 'Resume rotation' : 'Pause rotation');
+    $('#icoPause').innerHTML = state.paused ? '<path d="M5 3.2v9.6l7.5-4.8z"/>' : '<path d="M5.5 3.5v9M10.5 3.5v9"/>';
+    dirty = true;
+  }
+  for (const el of inputs) {
+    const on = () => {
+      const k = el.dataset.key;
+      state[k] = el.type === 'checkbox' ? el.checked : (el.type === 'range' ? +el.value : el.value);
+      if (k === 'quality') resetAuto();
+      syncUI();
+    };
+    el.addEventListener('input', on); el.addEventListener('change', on);
+  }
+  $$('[data-laser]').forEach(b => b.addEventListener('click', () => { const i = +b.dataset.laser; state.laser[i] = !state.laser[i]; syncUI(); }));
+
+  const panel = $('#panel'), btnSettings = $('#btnSettings');
+  function setPanel(open) {
+    if (!open && panel.contains(document.activeElement)) btnSettings.focus();      // never strand focus in a hidden panel
+    panel.hidden = !open; btnSettings.setAttribute('aria-expanded', String(open));
+  }
+  function togglePause() { state.paused = !state.paused; syncUI(); }
+  function reset() {
+    const keepPanel = !panel.hidden;
+    Object.assign(state, JSON.parse(JSON.stringify(DEFAULTS)));
+    Object.assign(goal, homeView()); framed = true;
+    sim.angle = 0.35;
+    resetAuto();
+    setPanel(keepPanel); syncUI();
+  }
+  $('#btnPause').addEventListener('click', togglePause);
+  $('#btnReset').addEventListener('click', reset);
+  btnSettings.addEventListener('click', () => setPanel(panel.hidden));
+  // after a mouse click, hand the keyboard back to the scene so Space keeps meaning "pause"
+  $$('.ib').forEach(b => b.addEventListener('click', e => { if (e.detail > 0) b.blur(); }));
+  $('#iorNote').textContent = 'n ' + IOR.map(n => n.toFixed(3)).join(' · ');
+  $('#iorNote').title = `Sellmeier refractive index at ${LAMBDA.map(l => l * 1000).join(' / ')} nm: ${IOR.map(n => n.toFixed(4)).join(' / ')}`;
+  setPanel(window.innerWidth > 560);
+
+  /* orbit / zoom */
+  const hint = $('#hint');
+  const touched = () => { hint.classList.add('off'); };
+  setTimeout(touched, 7000);
+  function clampGoal() {
+    goal.dist = clamp(goal.dist, 2.6, 40);
+    goal.el = clamp(goal.el, minEl(goal.dist), 89 * D2R);
+  }
+  const ptrs = new Map(); let pinch = 0;
+  canvas.addEventListener('pointerdown', e => {
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* pointer already gone */ }
+    ptrs.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    canvas.classList.add('drag'); pinch = 0; touched();
+  });
+  canvas.addEventListener('pointermove', e => {
+    const p = ptrs.get(e.pointerId); if (!p) return;
+    const dx = e.clientX - p.x, dy = e.clientY - p.y; p.x = e.clientX; p.y = e.clientY;
+    if (ptrs.size === 1) { goal.az -= dx * 0.0055; goal.el += dy * 0.0055; }
+    else if (ptrs.size === 2) {
+      const [a, b] = [...ptrs.values()], d = Math.hypot(a.x - b.x, a.y - b.y);
+      if (pinch > 0 && d > 0) goal.dist *= pinch / d;
+      pinch = d;
+    }
+    clampGoal(); dirty = true; framed = false;
+  });
+  const drop = e => { ptrs.delete(e.pointerId); pinch = 0; if (!ptrs.size) canvas.classList.remove('drag'); };
+  canvas.addEventListener('pointerup', drop); canvas.addEventListener('pointercancel', drop);
+  canvas.addEventListener('wheel', e => {
+    e.preventDefault();
+    const unit = e.deltaMode === 1 ? 16 : (e.deltaMode === 2 ? 400 : 1);
+    goal.dist *= Math.exp(clamp(e.deltaY * unit, -400, 400) * (e.ctrlKey ? 0.01 : 0.0014));
+    clampGoal(); dirty = true; framed = false; touched();
+  }, { passive: false });
+  canvas.addEventListener('dblclick', () => { Object.assign(goal, homeView()); framed = true; dirty = true; });
+  window.addEventListener('keydown', e => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target || {}, tag = t.tagName, type = t.type, k = e.key;
+    // keys that a focused control needs for itself are left alone
+    if (tag === 'SELECT' || tag === 'TEXTAREA' || (tag === 'INPUT' && type !== 'range' && type !== 'checkbox' && type !== 'color')) return;
+    if (k === 'Escape') { if (!panel.hidden) setPanel(false); return; }
+    if (k === ' ' || k === 'Spacebar') {
+      if (tag === 'BUTTON' || type === 'checkbox' || type === 'color') return;
+      e.preventDefault(); if (!e.repeat) togglePause(); return;
+    }
+    if (k.length === 1 && 'rRsSlL'.includes(k)) {
+      if (e.repeat) return;
+      if (k === 'r' || k === 'R') reset(); else if (k === 's' || k === 'S') setPanel(panel.hidden); else { state.lasersOn = !state.lasersOn; syncUI(); }
+      return;
+    }
+    if (tag === 'INPUT') return;                 // arrows and +/− belong to the focused slider
+    const step = 6 * D2R;
+    if (k === 'ArrowLeft') goal.az += step; else if (k === 'ArrowRight') goal.az -= step;
+    else if (k === 'ArrowUp') goal.el += step * 0.7; else if (k === 'ArrowDown') goal.el -= step * 0.7;
+    else if (k === '+' || k === '=') goal.dist *= 0.9; else if (k === '-' || k === '_') goal.dist *= 1.1;
+    else return;
+    e.preventDefault(); clampGoal(); dirty = true; framed = false; touched();
+  });
+  window.addEventListener('resize', () => { if (framed) Object.assign(goal, homeView()); dirty = true; });
+  if (window.ResizeObserver) new ResizeObserver(() => { dirty = true; }).observe(canvas);
+
+  /* ───────────────────────── main loop ───────────────────────── */
+  let ready = false, lost = false, last = 0, fps = 0, statT = 0;
+  const stat = $('#stat'), resNote = $('#resNote');
+  function tick(now) {
+    requestAnimationFrame(tick);
+    if (!ready || lost || document.hidden) { last = now; return; }
+    const ms = last ? now - last : 16.7; last = now;
+    const dt = Math.min(ms, 100) / 1000;
+    const spinning = !state.paused && state.speed !== 0;
+    if (spinning) sim.angle = (sim.angle + state.speed * D2R * dt) % (2 * PI);
+    // critically damped camera
+    const k = 1 - Math.exp(-dt * 14);
+    let moving = false;
+    for (const key of ['az', 'el', 'dist']) {
+      const d = goal[key] - view[key];
+      if (Math.abs(d) > 1e-4) { view[key] += d * k; moving = true; } else view[key] = goal[key];
+    }
+    const active = spinning || moving || dirty || dbg.always;
+    if (active) {
+      dirty = false;
+      render();
+      fps += ((1000 / ms) - fps) * (fps ? 0.08 : 1);
+      autoTune(ms);
+    }
+    if (now - statT > 400) {
+      statT = now;
+      stat.textContent = active ? `${Math.round(fps)} fps` : (state.paused ? 'paused' : 'idle');
+      if (rt) resNote.textContent = `${rt.w}×${rt.h}`;
+    }
+  }
+
+  canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); lost = true; stat.textContent = 'context lost'; });
+  canvas.addEventListener('webglcontextrestored', () => { initGL(); lost = false; dirty = true; });
+
+  syncUI();
+  requestAnimationFrame(() => setTimeout(() => {          // let the HUD paint before the shaders compile
+    initGL(); ready = true; dirty = true;
+  }, 0));
+  requestAnimationFrame(tick);
+
+  /* ───────────────────────── inspection hooks (used for verification; harmless otherwise) ───────────────────────── */
+  window.__lab = {
+    gl, state, sim, view, goal, dbg, auto, LASERS, LAMP, IOR, GEM_C, GEM_PLANES, WARP, LIGHT_RES, ALBEDO, LASER, TIERS,
+    get ready() { return ready; }, get rt() { return rt; }, get frame() { return F; },
+    sync: syncUI, reset, laserOverride, autoTune,
+    snap() { Object.assign(view, goal); },
+    renderNow() { for (const k of ['az', 'el', 'dist']) view[k] = goal[k]; render(); gl.finish(); },
+    readCanvas() {
+      this.renderNow();
+      const w = canvas.width, h = canvas.height, px = new Uint8Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, px);
+      return { w, h, px };
+    },
+    readHDR(x, y, w, h) {
+      const px = new Float32Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, rt.hdr.fbo); gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); return px;
+    },
+    // records of selected photons after every pass: [state0, state1, exit0, exit1] per texel
+    probePhotons(kind, texels) {
+      const out = [];
+      dbg.probe = { kind, fn: (k, fbo) => {
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, fbo);
+        out.push({ k, rec: texels.map(([x, y]) => (kind === 1 ? [0, 1, 2, 3] : [0, 1, 2]).map(i => { const b = new Float32Array(4); gl.readBuffer(gl.COLOR_ATTACHMENT0 + i); gl.readPixels(x, y, 1, 1, gl.RGBA, gl.FLOAT, b); return Array.from(b); })) });
+        gl.readBuffer(gl.COLOR_ATTACHMENT0);
+      } };
+      this.renderNow(); dbg.probe = null;
+      return out;
+    },
+    readLight(x, y, w, h) {
+      const px = new Float32Array(w * h * 4);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, light.fbo); gl.readPixels(x, y, w, h, gl.RGBA, gl.FLOAT, px);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null); return px;
+    }
+  };
+})();
+</script>
+</body>
+</html>

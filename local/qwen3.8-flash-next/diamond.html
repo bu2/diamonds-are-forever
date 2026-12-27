@@ -1,0 +1,988 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>diamond.rt — spectral ray tracer</title>
+<style>
+  :root{
+    --glass: rgba(14,18,26,.74);
+    --edge: rgba(125,190,255,.18);
+    --text:#cfd8e3;
+    --dim:#69748a;
+    --accent:#7db8ff;
+  }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; height:100%; overflow:hidden; background:#000;
+    font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace; }
+  canvas#gl{ position:fixed; inset:0; width:100%; height:100%; display:block; touch-action:none; cursor:grab; }
+  canvas#gl.dragging{ cursor:grabbing; }
+  #hud{ position:fixed; top:12px; left:12px; z-index:10; user-select:none;
+    display:flex; flex-direction:column; gap:8px; width:238px; }
+  #bar{ display:flex; align-items:center; gap:6px; padding:6px 9px;
+    background:var(--glass); border:1px solid var(--edge); border-radius:10px;
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px); }
+  #bar .logo{ color:var(--accent); font-size:14px; text-shadow:0 0 9px rgba(125,184,255,.85); }
+  #bar .name{ color:var(--text); font-size:12px; letter-spacing:.5px; margin-right:auto; }
+  button{ all:unset; cursor:pointer; color:var(--text); font:inherit; font-size:13px;
+    width:26px; height:26px; display:flex; align-items:center; justify-content:center;
+    border-radius:7px; border:1px solid transparent; line-height:1; }
+  button:hover{ background:rgba(125,184,255,.12); border-color:var(--edge); }
+  button.on{ color:var(--accent); background:rgba(125,184,255,.16); }
+  #panel{ background:var(--glass); border:1px solid var(--edge); border-radius:10px;
+    backdrop-filter:blur(12px); -webkit-backdrop-filter:blur(12px);
+    padding:10px 12px 12px; display:flex; flex-direction:column; gap:8px; color:var(--text); }
+  #panel[hidden]{ display:none; }
+  .row{ display:flex; flex-direction:column; gap:2px; }
+  .row label{ font-size:10px; color:var(--dim); display:flex; justify-content:space-between; }
+  .row label output{ color:var(--text); }
+  input[type=range]{ all:unset; height:14px; width:100%; cursor:pointer; display:block;
+    background:linear-gradient(rgba(125,184,255,.28),rgba(125,184,255,.28)) no-repeat;
+    background-size:100% 3px; background-position:0 50%; border-radius:2px; }
+  input[type=range]::-webkit-slider-thumb{ all:unset; width:11px; height:11px; border-radius:50%;
+    background:var(--accent); box-shadow:0 0 6px rgba(125,184,255,.7); }
+  input[type=range]::-moz-range-thumb{ all:unset; width:11px; height:11px; border-radius:50%;
+    background:var(--accent); box-shadow:0 0 6px rgba(125,184,255,.7); }
+  .check{ display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text); }
+  .check input[type=checkbox]{ all:unset; width:30px; height:16px; border-radius:9px; position:relative;
+    background:#2a3140; cursor:pointer; transition:background .15s; flex:none; }
+  .check input[type=checkbox]::after{ content:''; position:absolute; top:2px; left:2px; width:12px; height:12px;
+    border-radius:50%; background:#8a95a8; transition:left .15s; }
+  .check input[type=checkbox]:checked{ background:rgba(125,184,255,.45); }
+  .check input[type=checkbox]:checked::after{ left:16px; background:var(--accent); }
+  .swatch{ display:flex; align-items:center; gap:8px; }
+  input[type=color]{ all:unset; width:28px; height:16px; border-radius:4px; border:1px solid var(--edge); cursor:pointer; }
+  .sep{ height:1px; background:var(--edge); margin:2px 0; }
+  #stat{ font-size:10px; color:var(--dim); padding:4px 9px; background:var(--glass);
+    border:1px solid var(--edge); border-radius:8px; backdrop-filter:blur(12px); width:max-content; }
+  #hint{ position:fixed; bottom:10px; left:50%; transform:translateX(-50%);
+    font-size:10px; color:var(--dim); background:var(--glass); padding:4px 12px;
+    border:1px solid var(--edge); border-radius:8px; backdrop-filter:blur(12px);
+    pointer-events:none; transition:opacity 1.5s; z-index:10; white-space:nowrap; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+
+<div id="hud">
+  <div id="bar">
+    <span class="logo">&#9670;</span><span class="name">diamond.rt</span>
+    <button id="btnSettings" title="settings">&#9881;</button>
+    <button id="btnPause" title="pause / resume (space)">&#10074;&#10074;</button>
+    <button id="btnReset" title="reset (r)">&#8634;</button>
+  </div>
+  <div id="panel">
+    <div class="row"><label>spin speed <output id="oSpeed"></output></label>
+      <input type="range" id="sSpeed" min="0" max="1.2" step="0.01"></div>
+    <div class="row"><label>ambient light <output id="oAmb"></output></label>
+      <input type="range" id="sAmb" min="0" max="1" step="0.01"></div>
+    <div class="sep"></div>
+    <div class="check"><span>top spotlight</span>
+      <span class="swatch"><input type="color" id="cSpot" title="spot colour"><input type="checkbox" id="chkSpot"></span></div>
+    <div class="row"><label>spot intensity <output id="oSpot"></output></label>
+      <input type="range" id="sSpot" min="0" max="40" step="0.5"></div>
+    <div class="check"><span>R/G/B lasers</span><input type="checkbox" id="chkLaser"></div>
+    <div class="sep"></div>
+    <div class="row"><label>dispersion <output id="oDisp"></output></label>
+      <input type="range" id="sDisp" min="0" max="8" step="0.1"></div>
+    <div class="row"><label>beer absorption <output id="oAbs"></output></label>
+      <input type="range" id="sAbs" min="0" max="2" step="0.05"></div>
+    <div class="row"><label>light samples <output id="oSamp"></output></label>
+      <input type="range" id="sSamp" min="8" max="128" step="8"></div>
+    <div class="row"><label>render scale <output id="oScale"></output></label>
+      <input type="range" id="sScale" min="0.35" max="1" step="0.05"></div>
+  </div>
+  <div id="stat">spp 0 &middot; -- fps</div>
+</div>
+<div id="hint">drag &mdash; orbit &nbsp;&middot;&nbsp; wheel / pinch &mdash; zoom &nbsp;&middot;&nbsp; pause to converge caustics</div>
+
+<script>
+'use strict';
+/* ==========================================================================
+   diamond.rt — single-file WebGL2 spectral ray tracer
+   Physics: Snell refraction (per-channel), exact unpolarised dielectric
+   Fresnel, total internal reflection, wavelength-dependent IOR (Cauchy
+   dispersion), Beer-Lambert absorption, finite emitter/beam footprints.
+   Floor illumination = traced light-path estimator (unshadowed disc
+   sampling + adjoint caustic estimator through the faceted convex solid).
+   ========================================================================== */
+
+const canvas = document.getElementById('gl');
+const gl = canvas.getContext('webgl2', {
+  antialias:false, alpha:false, preserveDrawingBuffer:true,
+  powerPreference:'high-performance'
+});
+if (!gl){ document.body.innerHTML = '<p style="color:#fff;padding:2em;font-family:monospace">WebGL2 required.</p>'; throw new Error('no webgl2'); }
+
+const TAU = Math.PI*2;
+
+/* ------------------------- scene constants ------------------------- */
+const DIAM_POS  = [0, 0.92, 0];      // diamond floats here above floor y=0
+const DIAM_SCALE = 0.62;             // world scale of unit-girdle model
+const TILT = 0.16;                   // baked model tilt: table catches the spot
+const FLOOR_AMB_K = 0.35;
+const FLOOR_COLOR = [0.42, 0.44, 0.48];
+const AMB_COLOR   = [0.30, 0.40, 0.62];
+const SPOT_POS = [0, 4.2, 0], SPOT_DIR = [0, -1, 0];
+const SPOT_RADIUS = 1.15;                     // finite extended emitter disc
+const COS_INNER = Math.cos(0.46), COS_OUTER = Math.cos(0.60);
+/* diamond IOR at ~660/550/460 nm: 2.407 / 2.424 / 2.447 */
+const IOR_BASE = 2.417, IOR_OFF = [-0.010, 0.007, 0.030];
+const ABS_TINT = [0.35, 0.55, 0.85];           // per-channel Beer tint
+const LASERS = [
+  { color:[1.00,0.08,0.04], ch:0, from:[-7.4, 1.46, -0.30], aim:[ 0.02, 0.96, -0.06] },
+  { color:[0.15,1.00,0.20], ch:1, from:[-7.4, 1.52,  0.00], aim:[ 0.02, 1.12,  0.00] },
+  { color:[0.22,0.38,1.00], ch:2, from:[-7.4, 1.58,  0.30], aim:[ 0.02, 1.28,  0.06] },
+];
+const MAXP = 96;
+
+/* ------------------------- vec / mat helpers ------------------------- */
+const V = {
+  sub:(a,b)=>[a[0]-b[0],a[1]-b[1],a[2]-b[2]],
+  add:(a,b)=>[a[0]+b[0],a[1]+b[1],a[2]+b[2]],
+  mul:(a,s)=>[a[0]*s,a[1]*s,a[2]*s],
+  dot:(a,b)=>a[0]*b[0]+a[1]*b[1]+a[2]*b[2],
+  cross:(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],
+  len:a=>Math.hypot(a[0],a[1],a[2]),
+  norm:a=>{ const l=Math.hypot(a[0],a[1],a[2])||1; return [a[0]/l,a[1]/l,a[2]/l]; },
+};
+const rotY = t => { const c=Math.cos(t), s=Math.sin(t); return [[c,0,-s],[0,1,0],[s,0,c]]; };
+const rotX = t => { const c=Math.cos(t), s=Math.sin(t); return [[1,0,0],[0,c,s],[0,-s,c]]; };
+const mv = (M,v)=>[
+  M[0][0]*v[0]+M[0][1]*v[1]+M[0][2]*v[2],
+  M[1][0]*v[0]+M[1][1]*v[1]+M[1][2]*v[2],
+  M[2][0]*v[0]+M[2][1]*v[1]+M[2][2]*v[2]];
+const transpose = M => [[M[0][0],M[1][0],M[2][0]],[M[0][1],M[1][1],M[2][1]],[M[0][2],M[1][2],M[2][2]]];
+
+/* Snell refraction: d unit ray toward surface, N interface normal, eta=n1/n2 */
+function refractCPU(d, N, eta){
+  let n = N.slice(); let k = V.dot(n, d);
+  if (k > 0){ n = V.mul(n,-1); k = -k; }
+  const w = eta*eta*(1-k*k);
+  if (w > 1) return { t:[0,0,0], tir:true };
+  return { t: V.norm(V.add(V.mul(d,eta), V.mul(n, eta*k - Math.sqrt(1-w)))), tir:false };
+}
+/* exact unpolarised dielectric Fresnel */
+function fresnelCPU(c, n1, n2){
+  c = Math.min(1, Math.max(0, c));
+  const e = n1/n2, s2 = e*e*(1-c*c);
+  if (s2 >= 1) return 1;
+  const ct = Math.sqrt(1-s2);
+  const rs = (n1*c - n2*ct)/(n1*c + n2*ct);
+  const rp = (n1*ct - n2*c)/(n1*ct + n2*c);
+  return 0.5*(rs*rs + rp*rp);
+}
+
+/* ------------------- brilliant-cut convex solid -------------------
+   planar facets: octagonal table, 16-gon girdle band, 8 kite + 8 star
+   crown triangles (zig-zag), 16 pavilion mains meeting at the culet.  */
+function buildDiamond(){
+  const G=16, GT_R=1.0, GT_Y=0.045, GB_Y=-0.045, T_R=0.53, T_Y=0.42, CU_Y=-0.83;
+  const Rx = rotX(TILT), tf = p => mv(Rx, p);
+  const gt=[], gb=[], tab=[];
+  for (let i=0;i<G;i++){ const a=i*TAU/G;
+    gt.push(tf([Math.cos(a)*GT_R, GT_Y, Math.sin(a)*GT_R]));
+    gb.push(tf([Math.cos(a)*GT_R, GB_Y, Math.sin(a)*GT_R])); }
+  for (let j=0;j<8;j++){ const a=(j+0.25)*TAU/8;
+    tab.push(tf([Math.cos(a)*T_R, T_Y, Math.sin(a)*T_R])); }
+  const culet = tf([0,CU_Y,0]);
+  const refP = tf([0,-0.18,0]);                 // interior reference point
+  const faces = [];
+  const push = (n,o,verts)=>faces.push({p:[n[0],n[1],n[2],o], v:verts});
+  const tri = (a,b,c)=>{
+    let n = V.norm(V.cross(V.sub(b,a), V.sub(c,a)));
+    const ctr = [(a[0]+b[0]+c[0])/3,(a[1]+b[1]+c[1])/3,(a[2]+b[2]+c[2])/3];
+    if (V.dot(n, V.sub(ctr, refP)) < 0) n = V.mul(n,-1);
+    push(n, V.dot(n,a), [a,b,c]);
+  };
+  { const n = V.norm(mv(Rx,[0,1,0])); push(n, V.dot(n, tab[0]), tab); }   // table
+  for (let j=0;j<8;j++){                                                 // crown
+    tri(tab[j], gt[2*j], gt[2*j+1]);
+    tri(tab[j], tab[(j+1)%8], gt[(2*j+2)%G]);
+  }
+  for (let i=0;i<G;i++){                                                 // girdle band
+    const a=(i+0.5)*TAU/G;
+    let n = V.norm(mv(Rx,[Math.cos(a),0,Math.sin(a)]));
+    const mid = V.mul(V.add(gb[i], gt[i]), 0.5);
+    if (V.dot(n, V.sub(mid, refP)) < 0) n = V.mul(n,-1);
+    push(n, V.dot(n, gt[i]), [gt[i], gt[(i+1)%G], gb[(i+1)%G], gb[i]]);
+  }
+  for (let i=0;i<G;i++) tri(culet, gb[i], gb[(i+1)%G]);                  // pavilion
+  return faces;
+}
+const FACES = buildDiamond();
+const PLANES = FACES.map(f => f.p);
+
+/* convex slab intersection, model space */
+function hitDiamondCPU(ro, rd){
+  let tmin=0, tmax=1e9, ne=null, nx=null;
+  for (const pl of PLANES){
+    const di = rd[0]*pl[0]+rd[1]*pl[1]+rd[2]*pl[2];
+    const oi = ro[0]*pl[0]+ro[1]*pl[1]+ro[2]*pl[2] - pl[3];
+    if (Math.abs(di) < 1e-9){ if (oi > 0) return null; }
+    else {
+      const t = -oi/di;
+      if (di < 0){ if (t > tmax) return null; if (t > tmin){ tmin=t; ne=[pl[0],pl[1],pl[2]]; } }
+      else       { if (t < tmin) return null; if (t < tmax){ tmax=t; nx=[pl[0],pl[1],pl[2]]; } }
+    }
+  }
+  if (tmax <= tmin + 1e-7 || !nx) return null;
+  return { t0:tmin, t1:tmax, n0:ne||[0,1,0], n1:nx };
+}
+
+/* ------------------- caustic projector -------------------
+   Forward light transport, computed on the CPU each frame: emitter
+   disc samples are traced as real rays into the spinning solid —
+   Snell entry, internal total-internal-reflection bounces, partial
+   Fresnel transmissions, Beer-Lambert absorption — and their exits
+   onto the floor become Gaussian splats. Traced per wavelength, so
+   dispersion paints spectrally separated caustics. */
+const SPOT_DISC = [[0,0],
+  [0.55,0.3],[0.55,0.3+1.571],[0.55,0.3+3.142],[0.55,0.3+4.712],
+  [0.88,1.1],[0.88,1.1+1.571],[0.88,1.1+3.142],[0.88,1.1+4.712]];
+const MAXS = 160;                              // splats per channel
+function projectCaustics(){
+  const out = { R:[], G:[], B:[] };
+  if (!S.spotOn) return out;
+  const W2M = rotY(-angle), M2W = transpose(W2M);
+  const toW = m => V.add(V.mul(mv(M2W, m), DIAM_SCALE), DIAM_POS);
+  const toM = w => V.mul(mv(W2M, V.sub(w, DIAM_POS)), 1/DIAM_SCALE);
+  const upW = V.norm(mv(M2W, [0,1,0]));
+  const ARR = [out.R, out.G, out.B];
+  for (const face of FACES){
+    const nrm = V.norm(mv(M2W, [face.p[0], face.p[1], face.p[2]]));
+    if (nrm[1] < 0.30) continue;               // only upward-facing entry facets
+    const ctr = [0,0,0];
+    for (const vv of face.v){ ctr[0]+=vv[0]; ctr[1]+=vv[1]; ctr[2]+=vv[2]; }
+    ctr[0]/=face.v.length; ctr[1]/=face.v.length; ctr[2]/=face.v.length;
+    const samples = [ctr, ...face.v];
+    for (let i=0;i<face.v.length;i++){        // edge midpoints refine the image
+      const a = face.v[i], b = face.v[(i+1)%face.v.length];
+      samples.push([(a[0]+b[0])/2,(a[1]+b[1])/2,(a[2]+b[2])/2]);
+    }
+    for (const sp of samples){
+      const Pw = toW(sp);
+      for (const [rr,aa] of SPOT_DISC){
+        const Lp = [SPOT_POS[0] + rr*SPOT_RADIUS*Math.cos(aa), SPOT_POS[1],
+                    SPOT_POS[2] + rr*SPOT_RADIUS*Math.sin(aa)];
+        for (let ch=0; ch<3; ch++){
+          if (ARR[ch].length >= MAXS) continue;
+          const ior = IOR_BASE + IOR_OFF[ch]*S.dispersion;
+          const kab = S.absorption*ABS_TINT[ch];
+          const ro = toM(Lp);
+          const rd = V.norm(mv(W2M, V.sub(Pw, Lp)));
+          const h = hitDiamondCPU(ro, rd);
+          if (!h || h.t0 <= 1e-4) continue;
+          const r0 = refractCPU(rd, h.n0, 1/ior);
+          if (r0.tir) continue;
+          let d = r0.t;
+          let p = V.add(ro, V.mul(rd, h.t0));
+          let w = 1 - fresnelCPU(-V.dot(rd, h.n0), 1, ior);
+          for (let b=0; b<6; b++){
+            const hh = hitDiamondCPU(p, d);
+            if (!hh) break;
+            p = V.add(p, V.mul(d, hh.t1));
+            w *= Math.exp(-kab*hh.t1);
+            const r = refractCPU(d, hh.n1, ior);
+            if (r.tir){
+              d = V.sub(d, V.mul(hh.n1, 2*V.dot(d, hh.n1)));
+              p = V.add(p, V.mul(d, 1e-4));
+              continue;
+            }
+            w *= (1 - fresnelCPU(Math.abs(V.dot(d, hh.n1)), ior, 1));
+            d = r.t;
+            const pw = toW(p), wd = V.norm(mv(M2W, d));
+            if (wd[1] > -0.20) break;          // exits toward the ceiling
+            const tf = -pw[1]/wd[1];
+            if (tf <= 0 || tf > 30) break;
+            ARR[ch].push({ x:pw[0]+wd[0]*tf, y:0, z:pw[2]+wd[2]*tf, w:w });
+            break;
+          }
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/* ------------------------------ state ------------------------------ */
+const DEFAULTS = {
+  speed:0.30, ambient:0.14, spotOn:true, spotColor:'#ffffff', spotInt:5,
+  lasers:true, dispersion:4, absorption:0.5, samples:48, renderScale:0.7,
+  caustic:1.5,
+  exposure:1.45, yaw:0.55, pitch:0.34, dist:5.6, target:[0,0.70,0],
+};
+const S = Object.assign({}, DEFAULTS);
+let angle = -0.4, paused = false, accumN = 0, fpsMs = 16, frameNo = 0;
+
+/* ------------------------------ shaders ------------------------------ */
+const VS = `#version 300 es
+void main(){
+  vec2 p = vec2(float((gl_VertexID << 1) & 2), float(gl_VertexID & 2));
+  gl_Position = vec4(p*2.0 - 1.0, 0.0, 1.0);
+}`;
+
+const FS_SCENE = `#version 300 es
+precision highp float;
+precision highp int;
+out vec4 fragColor;
+
+#define MAXP 96
+
+uniform vec2 uResolution;
+uniform uint uSeed;
+uniform sampler2D uHistory;
+uniform float uMixW;
+
+uniform vec3 uCamPos, uCamRight, uCamUp, uCamFwd;
+uniform float uFocal, uAspect;
+
+uniform vec3 uDiamPos; uniform mat3 uW2M; uniform float uScale;
+uniform int uNumPlanes; uniform vec4 uPlanes[MAXP];
+uniform vec3 uIOR, uAbsorb;
+
+uniform float uAmbient; uniform vec3 uAmbientColor, uFloorColor;
+
+uniform float uSpotOn;
+uniform vec3 uSpotPos, uSpotDir, uSpotRight, uSpotUp, uSpotColor;
+uniform float uSpotInt, uSpotCosInner, uSpotCosOuter, uSpotRadius;
+uniform int uSamples;
+uniform float uCausticGain;
+#define MAXS 160
+uniform vec4 uSplatR[MAXS], uSplatG[MAXS], uSplatB[MAXS];
+uniform int uNumR, uNumG, uNumB;
+
+uniform float uLaserOn;
+uniform vec3 uLColor[3];
+uniform vec3 uLS0A[3], uLS0B[3]; uniform float uLI0[3];
+uniform vec3 uLS1A[3], uLS1B[3]; uniform float uLI1[3];
+uniform vec3 uLS2A[3], uLS2B[3]; uniform float uLI2[3];
+uniform vec3 uLHit[3];  uniform float uLHitI[3];
+
+const float EPS = 1e-4;
+
+uint hsh(uint x){
+  x ^= x >> 16u; x *= 0x7feb352du;
+  x ^= x >> 15u; x *= 0x846ca68bu;
+  x ^= x >> 16u; return x;
+}
+float rnd(uint a, uint b){
+  return float(hsh(a*0x1b873593u + b*17u + uSeed)) * (1.0/4294967296.0);
+}
+
+/* convex solid slab intersection (model space) */
+bool hitDiamond(vec3 ro, vec3 rd, out float tE, out float tX, out vec3 nE, out vec3 nX){
+  float tmin = 0.0, tmax = 1e4;
+  vec3 ne = vec3(0.0,1.0,0.0), nx = vec3(0.0);
+  bool hasNx = false;
+  for (int i=0;i<uNumPlanes;i++){
+    vec4 pl = uPlanes[i];
+    float di = dot(rd, pl.xyz);
+    float oi = dot(ro, pl.xyz) - pl.w;
+    if (abs(di) < 1e-9){ if (oi > 0.0) return false; }
+    else {
+      float t = -oi/di;
+      if (di < 0.0){ if (t > tmax) return false; if (t > tmin){ tmin = t; ne = pl.xyz; } }
+      else         { if (t < tmin) return false; if (t < tmax){ tmax = t; nx = pl.xyz; hasNx = true; } }
+    }
+  }
+  if (tmax <= tmin + 1e-6 || !hasNx) return false;
+  tE = tmin; tX = tmax; nE = ne; nX = nx; return true;
+}
+
+/* Snell refraction. d unit ray toward surface, N interface normal, eta=n1/n2 */
+vec3 refractD(vec3 d, vec3 N, float eta, out bool tir){
+  float k = dot(N, d);
+  if (k > 0.0){ N = -N; k = -k; }
+  float w = eta*eta*(1.0 - k*k);
+  if (w > 1.0){ tir = true; return vec3(0.0); }
+  return normalize(eta*d + (eta*k - sqrt(1.0 - w))*N);
+}
+
+/* exact unpolarised dielectric Fresnel reflectance */
+float fresnelR(float c, float n1, float n2){
+  c = clamp(c, 0.0, 1.0);
+  float e = n1/n2;
+  float s2 = e*e*(1.0 - c*c);
+  if (s2 >= 1.0) return 1.0;
+  float ct = sqrt(1.0 - s2);
+  float rs = (n1*c - n2*ct)/(n1*c + n2*ct);
+  float rp = (n1*ct - n2*c)/(n1*ct + n2*c);
+  return 0.5*(rs*rs + rp*rp);
+}
+
+vec3 m2wDir(vec3 d){ return normalize(transpose(uW2M) * d); }
+vec3 m2wPos(vec3 p){ return uDiamPos + uScale * (transpose(uW2M) * p); }
+vec3 w2mPos(vec3 p){ return (uW2M * (p - uDiamPos)) / uScale; }
+vec3 w2mDir(vec3 d){ return normalize(uW2M * d); }
+
+vec3 background(vec3 rd){
+  float h = clamp(rd.y*0.5 + 0.5, 0.0, 1.0);
+  return uAmbient * uAmbientColor * (0.30 + 0.85*h*h);
+}
+
+/* image of the finite emitter disc seen by mirrored / transmitted rays */
+vec3 spotGlint(vec3 p, vec3 d){
+  if (uSpotOn < 0.5) return vec3(0.0);
+  if (d.y <= 0.10) return vec3(0.0);
+  float t = (uSpotPos.y - p.y) / d.y;
+  if (t <= 0.0) return vec3(0.0);
+  vec3 hp = p + d*t;
+  float dl = length(hp - uSpotPos);
+  float vis = 1.0 - smoothstep(uSpotRadius*0.88, uSpotRadius*1.02, dl);
+  if (vis <= 0.0) return vec3(0.0);
+  float c = clamp(dot(d, -uSpotDir), 0.0, 1.0);   /* emitter foreshortening */
+  return uSpotColor * (uSpotInt * 0.32 * vis * c);
+}
+
+float spotWin(vec3 dir, float dist){
+  float c = dot(dir, -uSpotDir);
+  if (c < uSpotCosOuter) return 0.0;
+  float cone = smoothstep(uSpotCosOuter, uSpotCosInner, c);
+  return cone * uSpotInt / (1.0 + 0.06*dist*dist);
+}
+
+
+/* floor radiance, fully derived from traced paths + laser pools */
+/* accumulate forward-traced caustic splats, occluded by the stone */
+void splatAcc(vec3 P, vec4 arr[MAXS], int n, vec3 tint, inout vec3 col){
+  for (int i=0;i<n;i++){
+    vec3 sp = arr[i].xyz;
+    vec3 d = P - sp;
+    float dd = dot(d,d);
+    if (dd > 0.045) continue;
+    vec3 seg = sp - P;
+    float L = length(seg);
+    if (L > 0.02){
+      vec3 mo = w2mPos(P + vec3(0.0,2e-3,0.0));
+      vec3 md = w2mDir(seg / L);
+      float t0,t1; vec3 n0,n1;
+      if (hitDiamond(mo, md, t0, t1, n0, n1) && t0 < L - 0.03) continue;
+    }
+    col += tint * (arr[i].w * exp(-dd/0.0025));
+  }
+}
+vec3 splatField(vec3 P){
+  vec3 sp = vec3(0.0);
+  splatAcc(P, uSplatR, uNumR, vec3(1.0,0.0,0.0), sp);
+  splatAcc(P, uSplatG, uNumG, vec3(0.0,1.0,0.0), sp);
+  splatAcc(P, uSplatB, uNumB, vec3(0.0,0.0,1.0), sp);
+  return sp * uSpotColor * (uSpotInt * uCausticGain);
+}
+
+vec3 floorShade(vec3 P, bool cheap){
+  vec3 col = uFloorColor * uAmbient * uAmbientColor * 0.35;
+  if (uSpotOn > 0.5){
+    int n = cheap ? 6 : uSamples;
+    uint px = uint(gl_FragCoord.x)*1973u + uint(gl_FragCoord.y)*9277u;
+    vec3 sum = vec3(0.0);
+    for (int i=0;i<n;i++){
+      float fi = cheap ? (float(i)+0.5)/float(n) : rnd(px, uint(i));
+      float a  = fi*6.2831853 + rnd(px, uint(i)*3u+1u)*6.2831853;
+      float r  = sqrt(rnd(px, uint(i)*5u+2u));
+      vec3 Lp = uSpotPos + (uSpotRight*cos(a) + uSpotUp*sin(a)) * (uSpotRadius*r);
+      vec3 dir = Lp - P;
+      float dist = length(dir);
+      dir /= dist;
+      float wgt = spotWin(dir, dist);
+      if (wgt <= 0.0) continue;
+      vec3 mo = w2mPos(P), md = w2mDir(dir);
+      float t0,t1; vec3 n0,n1;
+      float cosi = clamp(dir.y, 0.0, 1.0);
+      if (!hitDiamond(mo, md, t0, t1, n0, n1) || t1 <= t0 + 1e-4){
+        sum += wgt * cosi * uSpotColor;                    /* unshadowed direct */
+      }
+    }
+    col += uFloorColor * (sum / float(n));
+  }
+  col += splatField(P);
+  if (uLaserOn > 0.5){
+    for (int l=0;l<3;l++){
+      if (uLHitI[l] <= 0.0) continue;
+      float d = length(P - uLHit[l]);
+      col += uLColor[l] * uLHitI[l] * exp(-d*d/0.011);
+    }
+  }
+  return col;
+}
+
+vec3 worldRadiance(vec3 p, vec3 d){
+  if (d.y < -1e-4){
+    float tf = -p.y/d.y;
+    return floorShade(p + d*tf, true) + spotGlint(p, d);
+  }
+  return background(d) + spotGlint(p, d);
+}
+
+/* spectral path through the convex brilliant cut */
+vec3 diamondShade(vec3 mo, vec3 md, float t0, vec3 nE){
+  vec3 entryP = mo + md*t0;
+  float cosI = max(0.0, -dot(md, nE));
+
+  /* shared specular reflection branch (direction wavelength-independent) */
+  vec3 reflW = m2wDir(reflect(md, nE));
+  vec3 reflRad = worldRadiance(m2wPos(entryP) + reflW*1e-3, reflW);
+
+  vec3 col = vec3(0.0);
+  bool tir;
+  for (int c=0;c<3;c++){
+    float ior = uIOR[c];
+    float Rr = fresnelR(cosI, 1.0, ior);
+    vec3 d = refractD(md, nE, 1.0/ior, tir);
+    float v = Rr * ((c==0)?reflRad.x:(c==1)?reflRad.y:reflRad.z);
+    if (!tir){
+      vec3 p = entryP;
+      float absorb = 1.0, followR = 1.0;
+      for (int b=0;b<7;b++){
+        float e0,e1; vec3 en0,en1;
+        if (!hitDiamond(p, d, e0, e1, en0, en1)){         /* already outside */
+          vec3 wd = m2wDir(d), pw = m2wPos(p) + wd*1e-3;
+          vec3 L = worldRadiance(pw, wd);
+          v += absorb*followR*((c==0)?L.x:(c==1)?L.y:L.z);
+          break;
+        }
+        p = p + d*e1;
+        absorb *= exp(-uAbsorb[c]*e1);
+        vec3 dr = refractD(d, en1, ior, tir);
+        if (tir){                     /* pavilion TIR: light bounces back up */
+          d = reflect(d, en1);
+          p = p + d*EPS;
+          continue;
+        }
+        float R = fresnelR(abs(dot(d, en1)), ior, 1.0);
+        vec3 wd = m2wDir(dr), pw = m2wPos(p) + wd*1e-3;
+        vec3 L = worldRadiance(pw, wd);
+        v += absorb*followR*(1.0-R)*((c==0)?L.x:(c==1)?L.y:L.z);
+        if (b >= 3 || R < 0.02) break;   /* partial reflection too weak */
+        followR *= R;                    /* follow the internally reflected ray */
+        d = reflect(d, en1);
+        p = p + d*EPS;
+      }
+    }
+    if (c==0) col.x=v; else if (c==1) col.y=v; else col.z=v;
+  }
+  return col;
+}
+
+/* closest-approach glow between camera ray and a finite segment */
+float segGlow(vec3 ro, vec3 rd, vec3 a, vec3 b, float radius, float hitT){
+  vec3 ab = b - a, w = ro - a;
+  float A = 1.0, B = dot(rd,ab), C = dot(ab,ab), D = dot(rd,w), E = dot(ab,w);
+  float den = A*C - B*B;
+  if (den < 1e-9 || C < 1e-9) return 0.0;
+  float s = clamp((A*E - B*D)/den, 0.0, 1.0);
+  float t = max(0.0, B*s - D);          /* reproject ray param onto clamped s */
+  if (hitT > 0.0 && t < hitT - 0.05) return 0.0;
+  vec3 p1 = ro + rd*t, p2 = a + ab*s;
+  float d = length(p1 - p2);
+  return exp(-d*d/(radius*radius));
+}
+
+void main(){
+  vec2 ndc = (gl_FragCoord.xy / uResolution)*2.0 - 1.0;
+  vec3 rd = normalize(uCamFwd*uFocal + uCamRight*(ndc.x*uAspect) + uCamUp*ndc.y);
+  vec3 ro = uCamPos;
+  vec3 col;
+  float hitT = -1.0;
+
+  vec3 mo = w2mPos(ro), md = w2mDir(rd);
+  float t0,t1; vec3 nE,nX;
+  if (hitDiamond(mo, md, t0, t1, nE, nX) && t0 > 2e-3){
+    hitT = t0 * uScale;
+    col = diamondShade(mo, md, t0, nE);
+  } else if (rd.y < -1e-4){
+    float tf = -ro.y/rd.y;
+    hitT = tf;
+    col = floorShade(ro + rd*tf, false);
+  } else {
+    col = background(rd) + spotGlint(ro, rd);
+  }
+
+  if (uLaserOn > 0.5){                          /* volumetric laser beams */
+    for (int l=0;l<3;l++){
+      if (uLI0[l] > 0.0) col += uLColor[l]*uLI0[l]*segGlow(ro,rd,uLS0A[l],uLS0B[l],0.020,hitT)*1.7;
+      if (uLI1[l] > 0.0) col += uLColor[l]*uLI1[l]*segGlow(ro,rd,uLS1A[l],uLS1B[l],0.027,-1.0)*1.5;
+      if (uLI2[l] > 0.0) col += uLColor[l]*uLI2[l]*segGlow(ro,rd,uLS2A[l],uLS2B[l],0.020,hitT)*1.7;
+    }
+  }
+
+  /* degenerate grazing pixels must not poison the accumulation */
+  if (any(isnan(col))) col = background(rd);
+
+  vec3 prev = texture(uHistory, gl_FragCoord.xy/uResolution).rgb;
+  fragColor = vec4(uMixW >= 1.0 ? col : mix(prev, col, uMixW), 1.0);
+}`;
+
+const FS_PRESENT = `#version 300 es
+precision highp float;
+out vec4 fragColor;
+uniform vec2 uResolution;
+uniform sampler2D uTex;
+uniform float uExposure;
+void main(){
+  vec2 uv = gl_FragCoord.xy / uResolution;
+  vec3 c = texture(uTex, uv).rgb;
+  c *= uExposure;
+  c = (c*(2.51*c + 0.03))/(c*(2.43*c + 0.59) + 0.14);   /* ACES-ish */
+  c = pow(max(c, 0.0), vec3(1.0/2.2));
+  fragColor = vec4(c, 1.0);
+}`;
+
+function compile(type, src){
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)){
+    const log = gl.getShaderInfoLog(s);
+    console.error(log, src.split('\n').map((l,i)=>(i+1)+': '+l).join('\n'));
+    throw new Error('shader: ' + log);
+  }
+  return s;
+}
+function makeProgram(vs, fs){
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vs));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('link: '+gl.getProgramInfoLog(p));
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i=0;i<n;i++){
+    const name = gl.getActiveUniform(p, i).name.replace(/\[0\]$/,'');
+    u[name] = gl.getUniformLocation(p, name);
+  }
+  return { p, u };
+}
+const sceneP = makeProgram(VS, FS_SCENE);
+const presP  = makeProgram(VS, FS_PRESENT);
+
+/* ------------------------- render targets ------------------------- */
+let W=1, H=1, tex=[null,null], fbo=[null,null], cur=0, prev=1;
+function makeTarget(w,h){
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  let internal = gl.RGBA16F, type = gl.HALF_FLOAT;
+  if (!gl.getExtension('EXT_color_buffer_float') && !gl.getExtension('EXT_color_buffer_half_float'))
+    { internal = gl.RGBA8; type = gl.UNSIGNED_BYTE; }
+  gl.texImage2D(gl.TEXTURE_2D, 0, internal, w, h, 0, gl.RGBA, type, null);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const f = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, f);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+  if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE){
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
+  gl.clearColor(0,0,0,1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return { t, f };
+}
+function resize(){
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const w = Math.max(64, Math.round(canvas.clientWidth  * dpr * S.renderScale));
+  const h = Math.max(64, Math.round(canvas.clientHeight * dpr * S.renderScale));
+  const cap = 1700, k = Math.min(1, cap/Math.max(w,h));
+  const rw = Math.round(w*k), rh = Math.round(h*k);
+  if (rw===W && rh===H) return;
+  W=rw; H=rh;
+  canvas.width = rw; canvas.height = rh;
+  for (const tg of tex) if (tg) gl.deleteTexture(tg.t);
+  for (const f of fbo)  if (f) gl.deleteFramebuffer(f.f);
+  const a = makeTarget(W,H), b = makeTarget(W,H);
+  tex=[a.t,b.t]; fbo=[a.f,b.f]; cur=0; prev=1; accumN=0;
+}
+window.addEventListener('resize', resize);
+
+/* ------------------------- laser footprints -------------------------
+   CPU trace of each fixed beam: air segment to first occluder,
+   refracted interior path (TIR bounces), exit ray to floor pool.   */
+function traceLasers(){
+  const W2M = rotY(-angle), M2W = transpose(W2M);
+  const toW = m => V.add(V.mul(mv(M2W, m), DIAM_SCALE), DIAM_POS);
+  const toM = w => V.mul(mv(W2M, V.sub(w, DIAM_POS)), 1/DIAM_SCALE);
+  const out = { s0:[],s1:[],s2:[], i0:[],i1:[],i2:[], hit:[], hitI:[] };
+  const kAbs = S.absorption;
+  for (let l=0;l<3;l++){
+    const L = LASERS[l];
+    if (!S.lasers){ out.s0.push(null); out.s1.push(null); out.s2.push(null);
+      out.i0.push(0); out.i1.push(0); out.i2.push(0); out.hit.push([0,0,0]); out.hitI.push(0); continue; }
+    const ior = IOR_BASE + IOR_OFF[L.ch]*S.dispersion;
+    const beer = Math.exp(-kAbs*ABS_TINT[L.ch]);
+    const S0 = L.from.slice(), D = V.norm(V.sub(L.aim, L.from));
+    const mo = toM(S0), md = V.norm(mv(W2M, D));
+      const hit0 = hitDiamondCPU(mo, md);
+      if (!hit0 || hit0.t0 <= 1e-4){
+      /* beam misses the stone: air segment to floor (finite footprint) */
+      let end = V.add(S0, V.mul(D, 16));
+      let pool = null;
+      if (D[1] < -1e-4){ const t = -S0[1]/D[1]; if (t > 0){ end = V.add(S0, V.mul(D, t)); pool = end.slice(); } }
+      out.s0.push([S0, end]); out.i0.push(1);
+      out.s1.push(null); out.i1.push(0); out.s2.push(null); out.i2.push(0);
+      out.hit.push(pool || [0,-50,0]); out.hitI.push(pool ? 2.2 : 0);
+      continue;
+    }
+    const A = V.add(mo, V.mul(md, hit0.t0));                 /* entry (model) */
+    const r0 = refractCPU(md, hit0.n0, 1/ior);
+    if (r0.tir){ out.s0.push([S0, toW(A)]); out.i0.push(1);
+      out.s1.push(null); out.i1.push(0); out.s2.push(null); out.i2.push(0);
+      out.hit.push([0,0,0]); out.hitI.push(0); continue; }
+    let d = r0.t, p = A.slice(), absorb = 1, exited = false, dirOut = null, exitP = null;
+    let b = 0;
+    while (b++ < 6){
+      const h = hitDiamondCPU(p, d);
+      if (!h){ exited = true; dirOut = d; exitP = p.slice(); break; }
+      p = V.add(p, V.mul(d, h.t1));
+      absorb *= Math.exp(-kAbs*ABS_TINT[L.ch]*h.t1);
+      const r = refractCPU(d, h.n1, ior);
+      if (r.tir){ d = V.sub(d, V.mul(h.n1, 2*V.dot(d,h.n1))); p = V.add(p, V.mul(d, 1e-4)); continue; }
+      absorb *= 1 - fresnelCPU(Math.abs(V.dot(d,h.n1)), ior, 1);
+      exited = true; dirOut = r.t; exitP = p.slice(); break;
+    }
+    if (!exited){ out.s0.push([S0, toW(A)]); out.i0.push(1);
+      out.s1.push([toW(A), toW(p)]); out.i1.push(0.85*absorb*3);
+      out.s2.push(null); out.i2.push(0); out.hit.push([0,0,0]); out.hitI.push(0); continue; }
+    /* world-space continuation of the exit ray */
+    const Aw = toW(A), Bw = toW(exitP);
+    const wd = V.norm(mv(M2W, dirOut));
+    let pool = null, end2 = V.add(Bw, V.mul(wd, 14));
+    if (wd[1] < -1e-4){ const t = -Bw[1]/wd[1]; if (t > 0){ pool = V.add(Bw, V.mul(wd, t)); end2 = pool; } }
+    out.s0.push([S0, Aw]); out.i0.push(1);
+    out.s1.push([Aw, Bw]); out.i1.push(0.85*absorb*3);
+    out.s2.push([Bw, end2]); out.i2.push(absorb*(1-0.17));
+    out.hit.push(pool || [0,-5,0]);
+    out.hitI.push(pool ? absorb*3.2 : 0);
+  }
+  return out;
+}
+
+/* ------------------------------ uniforms ------------------------------ */
+function setUniforms(laser, splats){
+  const u = sceneP.u;
+  const fov = 42*Math.PI/180, focal = 1/Math.tan(fov/2);
+  const cp = [
+    S.target[0] + S.dist*Math.cos(S.pitch)*Math.sin(S.yaw),
+    Math.max(0.12, S.target[1] + S.dist*Math.sin(S.pitch)),
+    S.target[2] + S.dist*Math.cos(S.pitch)*Math.cos(S.yaw) ];
+  let fwd = V.norm(V.sub(S.target, cp));
+  let right = V.norm(V.cross(fwd, [0,1,0]));
+  const up = V.cross(right, fwd);
+  gl.uniform2f(u.uResolution, W, H);
+  gl.uniform1ui(u.uSeed, (frameNo*2654435761)>>>0);
+  gl.uniform1f(u.uMixW, accumN === 0 ? 1 : 1/(accumN+1));
+  gl.uniform3fv(u.uCamPos, cp);
+  gl.uniform3fv(u.uCamRight, right);
+  gl.uniform3fv(u.uCamUp, up);
+  gl.uniform3fv(u.uCamFwd, fwd);
+  gl.uniform1f(u.uFocal, focal);
+  gl.uniform1f(u.uAspect, W/H);
+  gl.uniform3fv(u.uDiamPos, DIAM_POS);
+  const W2M = rotY(-angle);
+  gl.uniformMatrix3fv(u.uW2M, false, new Float32Array([
+    W2M[0][0],W2M[1][0],W2M[2][0], W2M[0][1],W2M[1][1],W2M[2][1], W2M[0][2],W2M[1][2],W2M[2][2]]));
+  gl.uniform1f(u.uScale, DIAM_SCALE);
+  gl.uniform1i(u.uNumPlanes, PLANES.length);
+  const pf = new Float32Array(MAXP*4);
+  pf.set(new Float32Array(PLANES.flat()));
+  gl.uniform4fv(u.uPlanes, pf);
+  const dsp = S.dispersion;
+  gl.uniform3f(u.uIOR, IOR_BASE + IOR_OFF[0]*dsp, IOR_BASE + IOR_OFF[1]*dsp, IOR_BASE + IOR_OFF[2]*dsp);
+  gl.uniform3f(u.uAbsorb, S.absorption*ABS_TINT[0], S.absorption*ABS_TINT[1], S.absorption*ABS_TINT[2]);
+  gl.uniform1f(u.uAmbient, S.ambient);
+  gl.uniform3fv(u.uAmbientColor, AMB_COLOR);
+  gl.uniform3fv(u.uFloorColor, FLOOR_COLOR);
+  gl.uniform1f(u.uSpotOn, S.spotOn ? 1 : 0);
+  gl.uniform3fv(u.uSpotPos, SPOT_POS);
+  gl.uniform3fv(u.uSpotDir, SPOT_DIR);
+  gl.uniform3fv(u.uSpotRight, [1,0,0]);
+  gl.uniform3fv(u.uSpotUp, [0,0,1]);
+  const hex = S.spotColor || '#ffffff';
+  const sc = [parseInt(hex.substr(1,2),16)/255, parseInt(hex.substr(3,2),16)/255, parseInt(hex.substr(5,2),16)/255];
+  gl.uniform3fv(u.uSpotColor, sc);
+  gl.uniform1f(u.uSpotInt, S.spotInt);
+  gl.uniform1f(u.uSpotCosInner, COS_INNER);
+  gl.uniform1f(u.uSpotCosOuter, COS_OUTER);
+  gl.uniform1f(u.uSpotRadius, SPOT_RADIUS);
+  gl.uniform1i(u.uSamples, S.samples);
+  gl.uniform1f(u.uCausticGain, S.caustic);
+  const packCh = arr => {
+    const f = new Float32Array(MAXS*4);
+    for (let i=0;i<arr.length;i++){
+      f[4*i]=arr[i].x; f[4*i+1]=arr[i].y; f[4*i+2]=arr[i].z; f[4*i+3]=arr[i].w;
+    }
+    return f;
+  };
+  gl.uniform4fv(u.uSplatR, packCh(splats.R));
+  gl.uniform4fv(u.uSplatG, packCh(splats.G));
+  gl.uniform4fv(u.uSplatB, packCh(splats.B));
+  gl.uniform1i(u.uNumR, Math.min(MAXS, splats.R.length));
+  gl.uniform1i(u.uNumG, Math.min(MAXS, splats.G.length));
+  gl.uniform1i(u.uNumB, Math.min(MAXS, splats.B.length));
+  gl.uniform1f(u.uLaserOn, S.lasers ? 1 : 0);
+  const flat3 = arr => new Float32Array(arr.map(s => s || [0,-50,0]).flat());
+  const pairA = arr => new Float32Array(arr.map(s => (s ? s[0] : null) || [0,-50,0]).flat());
+  const pairB = arr => new Float32Array(arr.map(s => (s ? s[1] : null) || [0,-50,0]).flat());
+  const farr  = arr => new Float32Array(arr);
+  gl.uniform3fv(u.uLColor, flat3(LASERS.map(L=>L.color)));
+  gl.uniform3fv(u.uLS0A, pairA(laser.s0)); gl.uniform3fv(u.uLS0B, pairB(laser.s0));
+  gl.uniform3fv(u.uLS1A, pairA(laser.s1)); gl.uniform3fv(u.uLS1B, pairB(laser.s1));
+  gl.uniform3fv(u.uLS2A, pairA(laser.s2)); gl.uniform3fv(u.uLS2B, pairB(laser.s2));
+  gl.uniform1fv(u.uLI0, farr(laser.i0));
+  gl.uniform1fv(u.uLI1, farr(laser.i1));
+  gl.uniform1fv(u.uLI2, farr(laser.i2));
+  gl.uniform3fv(u.uLHit, flat3(laser.hit));
+  gl.uniform1fv(u.uLHitI, farr(laser.hitI));
+}
+
+/* ------------------------------- loop ------------------------------- */
+let lastT = performance.now();
+function frame(t){
+  const dt = Math.min(0.05, (t - lastT)/1000); lastT = t;
+  if (!paused) angle += dt * S.speed * TAU;
+  frameNo = (frameNo + 1) >>> 0;
+  resize();
+  const laser = traceLasers();
+  const splats = projectCaustics();
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo[cur]);
+  gl.viewport(0, 0, W, H);
+  gl.useProgram(sceneP.p);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex[prev]);
+  gl.uniform1i(sceneP.u.uHistory, 0);
+  setUniforms(laser, splats);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.useProgram(presP.p);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, tex[cur]);
+  gl.uniform1i(presP.u.uTex, 0);
+  gl.uniform2f(presP.u.uResolution, W, H);
+  gl.uniform1f(presP.u.uExposure, S.exposure);
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  const sw = cur; cur = prev; prev = sw;
+  accumN = Math.min(accumN + 1, paused ? 420 : 48);   /* motion stays crisp */
+  fpsMs += (dt*1000 - fpsMs)*0.08;
+  requestAnimationFrame(frame);
+}
+
+/* ------------------------------- HUD ------------------------------- */
+const $ = id => document.getElementById(id);
+const rows = [
+  ['sSpeed','oSpeed','speed', v=>v.toFixed(2)+' rev/s'],
+  ['sAmb','oAmb','ambient', v=>v.toFixed(2)],
+  ['sSpot','oSpot','spotInt', v=>v.toFixed(1)],
+  ['sDisp','oDisp','dispersion', v=>'×'+v.toFixed(1)],
+  ['sAbs','oAbs','absorption', v=>v.toFixed(2)],
+  ['sSamp','oSamp','samples', v=>v|0],
+  ['sScale','oScale','renderScale', v=>v.toFixed(2)],
+];
+function syncHUD(){
+  for (const [sid,,key,fmt] of rows){
+    $(sid).value = S[key];
+    $(sid).previousElementSibling.querySelector('output').textContent = fmt(S[key]);
+  }
+  $('chkSpot').checked = S.spotOn;
+  $('chkLaser').checked = S.lasers;
+  $('cSpot').value = S.spotColor;
+  $('btnPause').classList.toggle('on', paused);
+  $('btnPause').innerHTML = paused ? '&#9654;' : '&#10074;&#10074;';
+}
+for (const [sid,oid,key,fmt] of rows){
+  $(sid).addEventListener('input', e=>{
+    S[key] = parseFloat(e.target.value);
+    $(oid).textContent = fmt(S[key]);
+    accumN = 0;
+  });
+}
+$('chkSpot').addEventListener('change', e=>{ S.spotOn = e.target.checked; accumN=0; });
+$('chkLaser').addEventListener('change', e=>{ S.lasers = e.target.checked; accumN=0; });
+$('cSpot').addEventListener('input', e=>{ S.spotColor = e.target.value; accumN=0; });
+$('btnSettings').addEventListener('click', ()=>{
+  const p=$('panel'); p.hidden = !p.hidden;
+  $('btnSettings').classList.toggle('on', !p.hidden);
+});
+$('btnPause').addEventListener('click', ()=>{ paused = !paused; syncHUD(); });
+$('btnReset').addEventListener('click', ()=>{ resetAll(); });
+function resetAll(){
+  Object.assign(S, JSON.parse(JSON.stringify(DEFAULTS)));
+  angle = -0.4; paused = false; accumN = 0;
+  syncHUD();
+}
+window.addEventListener('keydown', e=>{
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space'){ e.preventDefault(); paused = !paused; syncHUD(); }
+  if (e.key === 'r' || e.key === 'R') resetAll();
+});
+
+/* orbit / zoom */
+const pts = new Map();
+let pinchD = 0;
+canvas.addEventListener('pointerdown', e=>{
+  canvas.setPointerCapture(e.pointerId);
+  pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  canvas.classList.add('dragging');
+  if (pts.size === 2) pinchD = Math.hypot(
+    [...pts.values()][0].x - [...pts.values()][1].x,
+    [...pts.values()][0].y - [...pts.values()][1].y);
+});
+canvas.addEventListener('pointermove', e=>{
+  if (!pts.has(e.pointerId)) return;
+  const p = pts.get(e.pointerId);
+  if (pts.size === 1){
+    S.yaw  += (e.clientX - p.x)*0.0052;
+    S.pitch = Math.min(1.35, Math.max(0.03, S.pitch + (e.clientY - p.y)*0.0045));
+    accumN = 0;
+  }
+  pts.set(e.pointerId, {x:e.clientX, y:e.clientY});
+  if (pts.size === 2){
+    const d = Math.hypot(
+      [...pts.values()][0].x - [...pts.values()][1].x,
+      [...pts.values()][0].y - [...pts.values()][1].y);
+    if (pinchD > 0){ S.dist = Math.min(11, Math.max(2.4, S.dist * pinchD/Math.max(1,d))); accumN = 0; }
+    pinchD = d;
+  }
+});
+const endPt = e => { pts.delete(e.pointerId); pinchD = 0;
+  if (!pts.size) canvas.classList.remove('dragging'); };
+canvas.addEventListener('pointerup', endPt);
+canvas.addEventListener('pointercancel', endPt);
+canvas.addEventListener('wheel', e=>{
+  e.preventDefault();
+  S.dist = Math.min(11, Math.max(2.4, S.dist * Math.exp(e.deltaY*0.0011)));
+  accumN = 0;
+}, { passive:false });
+
+/* status line */
+setInterval(()=>{
+  $('stat').textContent = `spp ${accumN} · ${Math.round(1000/Math.max(1,fpsMs))} fps · ${W}×${H}`;
+}, 250);
+setTimeout(()=>{ $('hint').style.opacity = 0; }, 9000);
+
+/* test hooks */
+window.app = {
+  S, DEFAULTS,
+  get stats(){ return { accumN, angle, fpsMs, W, H, paused }; },
+  set(k,v){ S[k]=v; accumN=0; syncHUD(); },
+  pause(v){ paused = v!==false; syncHUD(); },
+  reset: resetAll,
+  mean(){
+    const c2 = document.createElement('canvas');
+    c2.width = 160; c2.height = 90;
+    const x = c2.getContext('2d');
+    x.drawImage(canvas, 0, 0, 160, 90);
+    const d = x.getImageData(0,0,160,90).data;
+    let s=0; for (let i=0;i<d.length;i+=4) s += (d[i]+d[i+1]+d[i+2])/3;
+    return s/(d.length/4);
+  },
+};
+
+syncHUD();
+$('btnSettings').classList.add('on');
+resize();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
