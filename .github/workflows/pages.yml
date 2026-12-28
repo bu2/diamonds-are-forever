@@ -1,4 +1,4 @@
-name: Publish diamond demos
+name: Publish diamond demos and Pi sessions
 
 on:
   push:
@@ -8,6 +8,7 @@ on:
       - local/*/*.html
       - openai/*/*.html
       - openrouter/*/*.html
+      - public-sessions/*/*.html
   workflow_dispatch:
 
 permissions:
@@ -33,17 +34,23 @@ jobs:
             /local/*/*.html
             /openai/*/*.html
             /openrouter/*/*.html
+            /public-sessions/*/*.html
 
-      - name: Copy only standalone demos, preserving their source paths
+      - name: Copy demos and their matching sanitized Pi readers
         shell: bash
         run: |
           shopt -s nullglob
           demos=({local,openai,openrouter}/*/{index,diamond}.html)
           (( ${#demos[@]} > 0 ))
           for demo in "${demos[@]}"; do
+            model=${demo%/*}
+            reader="public-sessions/$model.html"
             [[ -f "$demo" && ! -L "$demo" ]]
-            mkdir -p "_site/${demo%/*}"
+            [[ -f "$reader" && ! -L "$reader" ]]
+            grep -Fq "<title>${model##*/} · Sanitized Pi session</title>" "$reader"
+            mkdir -p "_site/$model" "_site/${reader%/*}"
             cp "$demo" "_site/$demo"
+            cp "$reader" "_site/$reader"
           done
 
           # Keep the README results table as the single directory of demos.
