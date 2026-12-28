@@ -4,7 +4,9 @@ Twenty AI coding models took on the [same WebGL2 prompt](diamond-prompt.txt). Ea
 
 **Watch the floor as the diamond turns.** The brief asks for light patterns calculated from rays leaving the facets. A convincing gemstone can still cast a fixed pattern or put the light in the wrong place.
 
-<img src="docs/diamond-preview.png" width="540" alt="Four recorded renders, from Qwen3.8 27B’s fixed laser spots to Astra 6.3’s multicolored pattern of traced light on the floor.">
+https://github.com/user-attachments/assets/14a53ff3-b738-4ef3-a66f-b5e954c16048
+
+[Download *Diamonds are forever* in full resolution (MP4, 1:17, 45.5 MiB)](diamonds-are-forever-v2.mp4?raw=true)
 
 ## Try a submission
 
@@ -41,7 +43,7 @@ The table follows the overall scores in the individual evaluations, from lowest 
 | Astra 6.2 | OpenAI | 9 | [HTML](openai/astra-6.2/index.html) | [Review](openai/astra-6.2/eval.md) | [Session](public-sessions/openai/astra-6.2.html) |
 | Astra 6.3 | OpenAI | 9 | [HTML](openai/astra-6.3/index.html) | [Review](openai/astra-6.3/eval.md) | [Session](public-sessions/openai/astra-6.3.html) |
 
-The [reuse review](session-reuse-review.md) explains why three models were rerun, which attempts appear here and what the session records can establish. The preview uses cropped screenshots from four sessions. Camera angles, lighting and settings vary between runs.
+The [reuse review](session-reuse-review.md) explains why three models were rerun, which attempts appear here and what the session records can establish. The video shows all 20 submissions in the same order as the table. Camera angles, lighting and settings vary between runs.
 
 ## Explore the sessions
 
