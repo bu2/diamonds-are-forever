@@ -10,7 +10,7 @@ https://github.com/user-attachments/assets/14a53ff3-b738-4ef3-a66f-b5e954c16048
 
 ## Try a submission
 
-Download the raw HTML from the **App** column or open the file from a local checkout. Use a browser with WebGL2 enabled. Each app runs on its own without a build or a server.
+Choose **Demo** in the **App** column to run a submission in a browser with WebGL2 enabled. Choose **Source** to inspect the code on GitHub. Each demo is a single HTML file you can also open locally.
 
 1. Pause the rotation and orbit the camera. Check whether the light spots stay in the same places on the floor.
 2. Resume rotation and watch how the pattern changes as each facet turns into the light.
@@ -22,26 +22,26 @@ The table follows the overall scores in the individual evaluations, from lowest 
 
 | Model | Provider | Score / 10 | App | Evaluation | Pi session |
 |---|---|---:|---|---|---|
-| Qwen3.8 27B | Local | 3 | [HTML](local/qwen3.8-27b/index.html) | [Review](local/qwen3.8-27b/eval.md) | [Session](public-sessions/local/qwen3.8-27b.html) |
-| Muse Glimmer 1.5 30B | Local | 5 | [HTML](local/muse-glimmer-1.5-30b/index.html) | [Review](local/muse-glimmer-1.5-30b/eval.md) | [Session](public-sessions/local/muse-glimmer-1.5-30b.html) |
-| Qwen3.8 Flash Next | Local | 5 | [HTML](local/qwen3.8-flash-next/diamond.html) | [Review](local/qwen3.8-flash-next/eval.md) | [Session](public-sessions/local/qwen3.8-flash-next.html) |
-| Qwen4 35B | Local | 5.5 | [HTML](local/qwen4-35b/index.html) | [Review](local/qwen4-35b/eval.md) | [Session](public-sessions/local/qwen4-35b.html) |
-| Kimi K3.1 Pro | OpenRouter | 6 | [HTML](openrouter/kimi-k3.1-pro/index.html) | [Review](openrouter/kimi-k3.1-pro/eval.md) | [Session](public-sessions/openrouter/kimi-k3.1-pro.html) |
-| Luna 6 | OpenAI | 6.5 | [HTML](openai/luna-6/index.html) | [Review](openai/luna-6/eval.md) | [Session](public-sessions/openai/luna-6.html) |
-| Mistral 5 Nano | OpenRouter | 6.5 | [HTML](openrouter/mistral-5-nano/index.html) | [Review](openrouter/mistral-5-nano/eval.md) | [Session](public-sessions/openrouter/mistral-5-nano.html) |
-| Mistral Large 4 | OpenRouter | 6.5 | [HTML](openrouter/mistral-large-4/index.html) | [Review](openrouter/mistral-large-4/eval.md) | [Session](public-sessions/openrouter/mistral-large-4.html) |
-| Qwen4 Max | OpenRouter | 6.5 | [HTML](openrouter/qwen4-max/index.html) | [Review](openrouter/qwen4-max/eval.md) | [Session](public-sessions/openrouter/qwen4-max.html) |
-| DeepSeek V4.1 Flash 1017 | OpenRouter | 7 | [HTML](openrouter/deepseek-v4.1-flash-1017/index.html) | [Review](openrouter/deepseek-v4.1-flash-1017/eval.md) | [Session](public-sessions/openrouter/deepseek-v4.1-flash-1017.html) |
-| GLM 5.4 | OpenRouter | 7 | [HTML](openrouter/glm-5.4/diamond.html) | [Review](openrouter/glm-5.4/eval.md) | [Session](public-sessions/openrouter/glm-5.4.html) |
-| MiMo v2.6 Pro | OpenRouter | 7.5 | [HTML](openrouter/mimo-v2.6-pro/index.html) | [Review](openrouter/mimo-v2.6-pro/eval.md) | [Session](public-sessions/openrouter/mimo-v2.6-pro.html) |
-| Mistral 5 Flash | OpenRouter | 7.5 | [HTML](openrouter/mistral-5-flash/index.html) | [Review](openrouter/mistral-5-flash/eval.md) | [Session](public-sessions/openrouter/mistral-5-flash.html) |
-| Claude Opus 5.5 | OpenRouter | 8 | [HTML](openrouter/claude-opus-5.5/index.html) | [Review](openrouter/claude-opus-5.5/eval.md) | [Session](public-sessions/openrouter/claude-opus-5.5.html) |
-| Gemini 4 Neon | OpenRouter | 8 | [HTML](openrouter/gemini-4-neon/index.html) | [Review](openrouter/gemini-4-neon/eval.md) | [Session](public-sessions/openrouter/gemini-4-neon.html) |
-| Terra 6.1 | OpenAI | 8 | [HTML](openai/terra-6.1/index.html) | [Review](openai/terra-6.1/eval.md) | [Session](public-sessions/openai/terra-6.1.html) |
-| Claude Fable 5.2 | OpenRouter | 8.5 | [HTML](openrouter/claude-fable-5.2/index.html) | [Review](openrouter/claude-fable-5.2/eval.md) | [Session](public-sessions/openrouter/claude-fable-5.2.html) |
-| Sol 6.2 | OpenAI | 8.5 | [HTML](openai/sol-6.2/index.html) | [Review](openai/sol-6.2/eval.md) | [Session](public-sessions/openai/sol-6.2.html) |
-| Astra 6.2 | OpenAI | 9 | [HTML](openai/astra-6.2/index.html) | [Review](openai/astra-6.2/eval.md) | [Session](public-sessions/openai/astra-6.2.html) |
-| Astra 6.3 | OpenAI | 9 | [HTML](openai/astra-6.3/index.html) | [Review](openai/astra-6.3/eval.md) | [Session](public-sessions/openai/astra-6.3.html) |
+| Qwen3.8 27B | Local | 3 | [Demo](https://bu2.github.io/diamonds-are-forever/local/qwen3.8-27b/index.html) · [Source](local/qwen3.8-27b/index.html) | [Review](local/qwen3.8-27b/eval.md) | [Session](public-sessions/local/qwen3.8-27b.html) |
+| Muse Glimmer 1.5 30B | Local | 5 | [Demo](https://bu2.github.io/diamonds-are-forever/local/muse-glimmer-1.5-30b/index.html) · [Source](local/muse-glimmer-1.5-30b/index.html) | [Review](local/muse-glimmer-1.5-30b/eval.md) | [Session](public-sessions/local/muse-glimmer-1.5-30b.html) |
+| Qwen3.8 Flash Next | Local | 5 | [Demo](https://bu2.github.io/diamonds-are-forever/local/qwen3.8-flash-next/diamond.html) · [Source](local/qwen3.8-flash-next/diamond.html) | [Review](local/qwen3.8-flash-next/eval.md) | [Session](public-sessions/local/qwen3.8-flash-next.html) |
+| Qwen4 35B | Local | 5.5 | [Demo](https://bu2.github.io/diamonds-are-forever/local/qwen4-35b/index.html) · [Source](local/qwen4-35b/index.html) | [Review](local/qwen4-35b/eval.md) | [Session](public-sessions/local/qwen4-35b.html) |
+| Kimi K3.1 Pro | OpenRouter | 6 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/kimi-k3.1-pro/index.html) · [Source](openrouter/kimi-k3.1-pro/index.html) | [Review](openrouter/kimi-k3.1-pro/eval.md) | [Session](public-sessions/openrouter/kimi-k3.1-pro.html) |
+| Luna 6 | OpenAI | 6.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openai/luna-6/index.html) · [Source](openai/luna-6/index.html) | [Review](openai/luna-6/eval.md) | [Session](public-sessions/openai/luna-6.html) |
+| Mistral 5 Nano | OpenRouter | 6.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/mistral-5-nano/index.html) · [Source](openrouter/mistral-5-nano/index.html) | [Review](openrouter/mistral-5-nano/eval.md) | [Session](public-sessions/openrouter/mistral-5-nano.html) |
+| Mistral Large 4 | OpenRouter | 6.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/mistral-large-4/index.html) · [Source](openrouter/mistral-large-4/index.html) | [Review](openrouter/mistral-large-4/eval.md) | [Session](public-sessions/openrouter/mistral-large-4.html) |
+| Qwen4 Max | OpenRouter | 6.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/qwen4-max/index.html) · [Source](openrouter/qwen4-max/index.html) | [Review](openrouter/qwen4-max/eval.md) | [Session](public-sessions/openrouter/qwen4-max.html) |
+| DeepSeek V4.1 Flash 1017 | OpenRouter | 7 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/deepseek-v4.1-flash-1017/index.html) · [Source](openrouter/deepseek-v4.1-flash-1017/index.html) | [Review](openrouter/deepseek-v4.1-flash-1017/eval.md) | [Session](public-sessions/openrouter/deepseek-v4.1-flash-1017.html) |
+| GLM 5.4 | OpenRouter | 7 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/glm-5.4/diamond.html) · [Source](openrouter/glm-5.4/diamond.html) | [Review](openrouter/glm-5.4/eval.md) | [Session](public-sessions/openrouter/glm-5.4.html) |
+| MiMo v2.6 Pro | OpenRouter | 7.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/mimo-v2.6-pro/index.html) · [Source](openrouter/mimo-v2.6-pro/index.html) | [Review](openrouter/mimo-v2.6-pro/eval.md) | [Session](public-sessions/openrouter/mimo-v2.6-pro.html) |
+| Mistral 5 Flash | OpenRouter | 7.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/mistral-5-flash/index.html) · [Source](openrouter/mistral-5-flash/index.html) | [Review](openrouter/mistral-5-flash/eval.md) | [Session](public-sessions/openrouter/mistral-5-flash.html) |
+| Claude Opus 5.5 | OpenRouter | 8 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/claude-opus-5.5/index.html) · [Source](openrouter/claude-opus-5.5/index.html) | [Review](openrouter/claude-opus-5.5/eval.md) | [Session](public-sessions/openrouter/claude-opus-5.5.html) |
+| Gemini 4 Neon | OpenRouter | 8 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/gemini-4-neon/index.html) · [Source](openrouter/gemini-4-neon/index.html) | [Review](openrouter/gemini-4-neon/eval.md) | [Session](public-sessions/openrouter/gemini-4-neon.html) |
+| Terra 6.1 | OpenAI | 8 | [Demo](https://bu2.github.io/diamonds-are-forever/openai/terra-6.1/index.html) · [Source](openai/terra-6.1/index.html) | [Review](openai/terra-6.1/eval.md) | [Session](public-sessions/openai/terra-6.1.html) |
+| Claude Fable 5.2 | OpenRouter | 8.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openrouter/claude-fable-5.2/index.html) · [Source](openrouter/claude-fable-5.2/index.html) | [Review](openrouter/claude-fable-5.2/eval.md) | [Session](public-sessions/openrouter/claude-fable-5.2.html) |
+| Sol 6.2 | OpenAI | 8.5 | [Demo](https://bu2.github.io/diamonds-are-forever/openai/sol-6.2/index.html) · [Source](openai/sol-6.2/index.html) | [Review](openai/sol-6.2/eval.md) | [Session](public-sessions/openai/sol-6.2.html) |
+| Astra 6.2 | OpenAI | 9 | [Demo](https://bu2.github.io/diamonds-are-forever/openai/astra-6.2/index.html) · [Source](openai/astra-6.2/index.html) | [Review](openai/astra-6.2/eval.md) | [Session](public-sessions/openai/astra-6.2.html) |
+| Astra 6.3 | OpenAI | 9 | [Demo](https://bu2.github.io/diamonds-are-forever/openai/astra-6.3/index.html) · [Source](openai/astra-6.3/index.html) | [Review](openai/astra-6.3/eval.md) | [Session](public-sessions/openai/astra-6.3.html) |
 
 The [reuse review](session-reuse-review.md) explains why three models were rerun, which attempts appear here and what the session records can establish. The video shows all 20 submissions in the same order as the table. Camera angles, lighting and settings vary between runs.
 
