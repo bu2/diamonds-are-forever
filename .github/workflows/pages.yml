@@ -1,0 +1,65 @@
+name: Publish diamond demos
+
+on:
+  push:
+    branches: [codex/public]
+    paths:
+      - .github/workflows/pages.yml
+      - local/*/*.html
+      - openai/*/*.html
+      - openrouter/*/*.html
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency: github-pages
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/codex/public'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /local/*/*.html
+            /openai/*/*.html
+            /openrouter/*/*.html
+
+      - name: Copy only standalone demos, preserving their source paths
+        shell: bash
+        run: |
+          shopt -s nullglob
+          demos=({local,openai,openrouter}/*/{index,diamond}.html)
+          (( ${#demos[@]} > 0 ))
+          for demo in "${demos[@]}"; do
+            [[ -f "$demo" && ! -L "$demo" ]]
+            mkdir -p "_site/${demo%/*}"
+            cp "$demo" "_site/$demo"
+          done
+
+          # Keep the README results table as the single directory of demos.
+          cat > _site/index.html <<'HTML'
+          <!doctype html>
+          <html lang="en">
+          <meta charset="utf-8">
+          <title>Diamonds are forever</title>
+          <meta http-equiv="refresh" content="0;url=https://github.com/bu2/diamonds-are-forever#results">
+          <a href="https://github.com/bu2/diamonds-are-forever#results">Browse the diamond demos</a>
+          </html>
+          HTML
+
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: _site
+
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
